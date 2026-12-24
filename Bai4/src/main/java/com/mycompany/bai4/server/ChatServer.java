@@ -270,6 +270,30 @@ public class ChatServer {
                 if (userStore.updateAvatar(username, b64)) {
                     broadcast("AVATAR_UPDATE:" + username + ":" + b64, null);
                 }
+            } else if (line.startsWith("UPDATE_PROFILE:")) {
+                String newDn = b64Dec(line.substring(15).trim()).trim();
+                if (newDn.isEmpty() || newDn.length() > 60) {
+                    sendLine("PROFILE_UPDATED:FAIL:" + b64Enc("Tên hiển thị phải từ 1 đến 60 ký tự."));
+                } else if (userStore.updateDisplayName(username, newDn)) {
+                    this.displayName = newDn;
+                    sendLine("PROFILE_UPDATED:OK:" + b64Enc(newDn));
+                    broadcastUserList();
+                } else {
+                    sendLine("PROFILE_UPDATED:FAIL:" + b64Enc("Không thể cập nhật tên hiển thị."));
+                }
+            } else if (line.startsWith("CHANGE_PASSWORD:")) {
+                String[] p = line.split(":", 3);
+                if (p.length == 3) {
+                    String oldPwd = b64Dec(p[1]);
+                    String newPwd = b64Dec(p[2]);
+                    if (newPwd.length() < 6) {
+                        sendLine("PASSWORD_CHANGED:FAIL:" + b64Enc("Mật khẩu mới phải có ít nhất 6 ký tự."));
+                    } else if (userStore.updatePassword(username, oldPwd, newPwd)) {
+                        sendLine("PASSWORD_CHANGED:OK:" + b64Enc("Đổi mật khẩu thành công."));
+                    } else {
+                        sendLine("PASSWORD_CHANGED:FAIL:" + b64Enc("Mật khẩu hiện tại không đúng."));
+                    }
+                }
             } else if (line.startsWith("SET_CONV_PREF:")) {
                 String[] p = line.split(":", 4);
                 if (p.length == 4) {

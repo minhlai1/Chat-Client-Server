@@ -88,8 +88,11 @@ public final class FluentIcons {
     private static Icon createSvgIcon(Type type, int size, Color color, boolean filled, boolean hovered) {
         String path = getResourcePath(type, filled);
         FlatSVGIcon icon = new FlatSVGIcon(path, size, size);
-        Color target = (color != null) ? color : (hovered ? ICON_ACTIVE : ICON_DEFAULT);
+        boolean isDefaultSentinel = (color == null || color == ICON_DEFAULT);
         icon.setColorFilter(new FlatSVGIcon.ColorFilter(c -> {
+            Color target = isDefaultSentinel
+                    ? (hovered ? ICON_ACTIVE : ChatColor.ICON_UI_DEFAULT)
+                    : color;
             int alpha = (c.getAlpha() * target.getAlpha()) / 255;
             return new Color(target.getRed(), target.getGreen(), target.getBlue(), alpha);
         }));

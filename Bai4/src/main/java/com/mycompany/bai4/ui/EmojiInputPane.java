@@ -1,5 +1,6 @@
 package com.mycompany.bai4.ui;
 
+import com.mycompany.bai4.util.AppSettings;
 import com.mycompany.bai4.util.ChatColor;
 import com.mycompany.bai4.util.ChatFonts;
 import com.mycompany.bai4.util.EmojiManager;
@@ -38,7 +39,7 @@ public class EmojiInputPane extends JTextPane {
 
         setEditorKit(new SingleLineEmojiEditorKit());
 
-        Font baseFont = ChatFonts.regular(14);
+        Font baseFont = ChatFonts.regular(AppSettings.getMessageFontSize());
         setFont(baseFont);
         setForeground(ChatColor.TEXT_MAIN);
         setCaretColor(ChatColor.ACCENT);
@@ -58,6 +59,37 @@ public class EmojiInputPane extends JTextPane {
         });
 
         ((AbstractDocument) getDocument()).setDocumentFilter(new EmojiDocumentFilter());
+    }
+
+    public void refreshThemeAndFont() {
+        Font baseFont = ChatFonts.regular(AppSettings.getMessageFontSize());
+        setFont(baseFont);
+        setForeground(ChatColor.TEXT_MAIN);
+        setCaretColor(ChatColor.ACCENT);
+        StyleConstants.setFontFamily(plainAttrs, baseFont.getFamily());
+        StyleConstants.setFontSize(plainAttrs, baseFont.getSize());
+        StyleConstants.setForeground(plainAttrs, ChatColor.TEXT_MAIN);
+        resetInputAttributes();
+
+        StyledDocument doc = getStyledDocument();
+        internalEdit = true;
+        try {
+            int len = doc.getLength();
+            int pos = 0;
+            while (pos < len) {
+                Element elem = doc.getCharacterElement(pos);
+                int end = Math.min(len, elem.getEndOffset());
+                if (end <= pos) break;
+                if (elem.getAttributes().getAttribute(EMOJI_UNICODE_ATTR) == null) {
+                    doc.setCharacterAttributes(pos, end - pos, plainAttrs, false);
+                }
+                pos = end;
+            }
+        } finally {
+            internalEdit = false;
+        }
+        revalidate();
+        repaint();
     }
 
     public String getRawTextWithEmojis() {

@@ -115,8 +115,7 @@ public class CreateGroupDialog extends JDialog {
         createBtn.setFont(ChatFonts.semibold(13));
         createBtn.setFocusPainted(false);
         createBtn.putClientProperty("FlatLaf.style",
-                "arc:8; background:#0068FF; hoverBackground:#0056D6; pressedBackground:#0046B0; foreground:#FFFFFF; borderWidth:0");
-        createBtn.setBorder(new EmptyBorder(7, 16, 7, 16));
+                "arc:8; margin:6,16,6,16; background:#0068FF; hoverBackground:#0056D6; pressedBackground:#0046B0; foreground:#FFFFFF; borderWidth:0");
         createBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         createBtn.addActionListener(e -> onSubmit());
 

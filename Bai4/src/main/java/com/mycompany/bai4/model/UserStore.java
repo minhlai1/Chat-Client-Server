@@ -79,6 +79,49 @@ public class UserStore {
     }
 
     /**
+     * Cập nhật tên hiển thị của người dùng.
+     */
+    public boolean updateDisplayName(String username, String newDisplayName) {
+        if (username == null || username.isBlank() || newDisplayName == null || newDisplayName.isBlank()) {
+            return false;
+        }
+        String sql = "UPDATE users SET display_name = ? WHERE username = ?";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, newDisplayName.trim());
+            ps.setString(2, username);
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            System.err.println("[UserStore] Lỗi cập nhật tên hiển thị: " + e.getMessage());
+        }
+        return false;
+    }
+
+    /**
+     * Đổi mật khẩu sau khi xác thực mật khẩu hiện tại.
+     */
+    public boolean updatePassword(String username, String oldPlainPassword, String newPlainPassword) {
+        if (username == null || username.isBlank()
+                || oldPlainPassword == null || newPlainPassword == null
+                || newPlainPassword.length() < 6) {
+            return false;
+        }
+        if (!login(username, oldPlainPassword)) {
+            return false;
+        }
+        String sql = "UPDATE users SET password_hash = ? WHERE username = ?";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, hash(newPlainPassword));
+            ps.setString(2, username);
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            System.err.println("[UserStore] Lỗi đổi mật khẩu: " + e.getMessage());
+        }
+        return false;
+    }
+
+    /**
      * Cập nhật ảnh đại diện (Base64 PNG) cho người dùng.
      */
     public boolean updateAvatar(String username, String avatarBase64) {

@@ -35,6 +35,15 @@ public class ChatFile extends JPanel {
     private JPanel statusRow;
     private JLabel statusLbl;
     private JComponent highlightTarget;
+    private JLabel nameLbl;
+    private JLabel sizeLbl;
+    private JLabel statusTextLbl;
+    private JLabel timeLbl;
+    private JLabel recalledLbl;
+    private JLabel recalledTimeLbl;
+    private JButton folderBtn;
+    private JButton openBtn;
+    private boolean fileExistsOnDisk = false;
     private final Runnable onReplyAction;
     private final Runnable onForwardAction;
     private final Runnable onRecallAction;
@@ -179,7 +188,7 @@ public class ChatFile extends JPanel {
         if (show) {
             String txt = formatStatusText(deliveryStatus);
             statusLbl.setText(txt);
-            boolean visible = showDeliveryStatus && !txt.isEmpty();
+            boolean visible = showDeliveryStatus && AppSettings.isShowDeliveryStatus() && !txt.isEmpty();
             statusLbl.setVisible(visible);
             if (statusRow != null) statusRow.setVisible(visible);
         } else {
@@ -193,6 +202,25 @@ public class ChatFile extends JPanel {
         if (this.showDeliveryStatus == show) return;
         this.showDeliveryStatus = show;
         refreshStatusPill();
+        revalidate();
+        repaint();
+    }
+
+    public void refreshThemeAndSettings() {
+        if (nameLbl != null) nameLbl.setForeground(ChatColor.TEXT_MAIN);
+        if (sizeLbl != null) sizeLbl.setForeground(ChatColor.TEXT_SUB);
+        if (statusTextLbl != null) {
+            statusTextLbl.setForeground(fileExistsOnDisk
+                    ? (ChatColor.isDarkMode() ? new Color(0x4ADE80) : new Color(0x2EA043))
+                    : ChatColor.TEXT_SUB);
+        }
+        if (timeLbl != null) timeLbl.setForeground(ChatColor.TEXT_SUB);
+        if (recalledLbl != null) recalledLbl.setForeground(ChatColor.TEXT_SUB);
+        if (recalledTimeLbl != null) recalledTimeLbl.setForeground(ChatColor.TEXT_SUB);
+        applyActionBtnStyle(folderBtn);
+        applyActionBtnStyle(openBtn);
+        refreshStatusPill();
+        reactionBar.refreshTheme();
         revalidate();
         repaint();
     }
@@ -258,9 +286,9 @@ public class ChatFile extends JPanel {
             @Override protected void paintComponent(Graphics g) {
                 Graphics2D g2 = (Graphics2D) g.create();
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setColor(new Color(0xF5F7FA));
+                g2.setColor(ChatColor.BG_SURFACE_ALT);
                 g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, ARC, ARC);
-                g2.setColor(new Color(0xE2E8F0));
+                g2.setColor(ChatColor.DIVIDER);
                 g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, ARC, ARC);
                 g2.dispose();
                 super.paintComponent(g);
@@ -268,20 +296,20 @@ public class ChatFile extends JPanel {
         };
         recalledBody.setOpaque(false);
         recalledBody.setBorder(new EmptyBorder(8, 12, 7, 16));
-        JLabel lbl = new JLabel("Tin nhắn đã được thu hồi");
-        lbl.setFont(ChatFonts.italic(13));
-        lbl.setForeground(ChatColor.TEXT_SUB);
-        lbl.setBorder(new EmptyBorder(0, 0, 0, 6));
-        recalledBody.add(lbl, BorderLayout.CENTER);
+        recalledLbl = new JLabel("Tin nhắn đã được thu hồi");
+        recalledLbl.setFont(ChatFonts.italic(13));
+        recalledLbl.setForeground(ChatColor.TEXT_SUB);
+        recalledLbl.setBorder(new EmptyBorder(0, 0, 0, 6));
+        recalledBody.add(recalledLbl, BorderLayout.CENTER);
         if (!timeLabel.isEmpty()) {
-            JLabel tLbl = new JLabel(timeLabel);
-            tLbl.setFont(ChatFonts.regular(11));
-            tLbl.setForeground(ChatColor.TEXT_SUB);
-            recalledBody.add(tLbl, BorderLayout.SOUTH);
+            recalledTimeLbl = new JLabel(timeLabel);
+            recalledTimeLbl.setFont(ChatFonts.regular(11));
+            recalledTimeLbl.setForeground(ChatColor.TEXT_SUB);
+            recalledBody.add(recalledTimeLbl, BorderLayout.SOUTH);
         }
         attachRightClickMenu(recalledBody);
-        attachRightClickMenu(lbl);
-        hoverActions.registerHoverTargets(recalledBody, lbl);
+        attachRightClickMenu(recalledLbl);
+        hoverActions.registerHoverTargets(recalledBody, recalledLbl);
         add(wrapWithSideActions(recalledBody), BorderLayout.CENTER);
     }
 
@@ -577,7 +605,7 @@ public class ChatFile extends JPanel {
                         : (isSelf ? ChatColor.BUBBLE_SELF : ChatColor.BUBBLE_OTHER));
                 Color border = searchActive ? new Color(0xF59E0B)
                         : (searchMatched ? new Color(0xFACC15)
-                        : (isSelf ? new Color(0xB8DCFF) : ChatColor.BUBBLE_OTHER_BORDER));
+                        : (isSelf ? ChatColor.BUBBLE_SELF_BORDER : ChatColor.BUBBLE_OTHER_BORDER));
                 g2.setColor(fill);
                 g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, ARC, ARC);
                 g2.setColor(border);
@@ -598,21 +626,24 @@ public class ChatFile extends JPanel {
         infoPanel.setLayout(new BoxLayout(infoPanel, BoxLayout.Y_AXIS));
         infoPanel.setOpaque(false);
 
-        JLabel nameLbl = new JLabel(name);
+        nameLbl = new JLabel(name);
         nameLbl.setFont(ChatFonts.semibold(13));
         nameLbl.setForeground(ChatColor.TEXT_MAIN);
 
         JPanel subRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
         subRow.setOpaque(false);
 
-        JLabel sizeLbl = new JLabel(formatSize(size) + "   ");
+        sizeLbl = new JLabel(formatSize(size) + "   ");
         sizeLbl.setFont(ChatFonts.regular(12));
         sizeLbl.setForeground(ChatColor.TEXT_SUB);
 
         boolean existsOnDisk = file != null && file.exists();
-        JLabel statusTextLbl = new JLabel(existsOnDisk ? "Đã có trên máy" : "Đang tải...");
+        fileExistsOnDisk = existsOnDisk;
+        statusTextLbl = new JLabel(existsOnDisk ? "Đã có trên máy" : "Đang tải...");
         statusTextLbl.setFont(ChatFonts.regular(12));
-        statusTextLbl.setForeground(existsOnDisk ? new Color(0x2EA043) : ChatColor.TEXT_SUB);
+        statusTextLbl.setForeground(existsOnDisk
+                ? (ChatColor.isDarkMode() ? new Color(0x4ADE80) : new Color(0x2EA043))
+                : ChatColor.TEXT_SUB);
 
         subRow.add(sizeLbl);
         subRow.add(statusTextLbl);
@@ -625,7 +656,7 @@ public class ChatFile extends JPanel {
             infoPanel.add(Box.createVerticalStrut(4));
             JPanel footerRow = new JPanel(new BorderLayout(8, 0));
             footerRow.setOpaque(false);
-            JLabel timeLbl = new JLabel(timeLabel);
+            timeLbl = new JLabel(timeLabel);
             timeLbl.setFont(ChatFonts.regular(11));
             timeLbl.setForeground(ChatColor.TEXT_SUB);
             footerRow.add(timeLbl, BorderLayout.WEST);
@@ -635,8 +666,8 @@ public class ChatFile extends JPanel {
         JPanel actionBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 8));
         actionBtns.setOpaque(false);
 
-        JButton folderBtn = createVectorActionButton(true, "Mở thư mục chứa tệp");
-        JButton openBtn   = createVectorActionButton(false, "Mở tệp");
+        folderBtn = createVectorActionButton(true, "Mở thư mục chứa tệp");
+        openBtn   = createVectorActionButton(false, "Mở tệp");
 
         folderBtn.setEnabled(existsOnDisk);
         openBtn.setEnabled(existsOnDisk);
@@ -713,11 +744,17 @@ public class ChatFile extends JPanel {
         btn.setToolTipText(tooltip);
         btn.setOpaque(false);
         btn.setFocusPainted(false);
-        btn.putClientProperty("FlatLaf.style",
-                "arc:6; background:#FFFFFF; hoverBackground:#F1F5F9; borderColor:#D0D7DE; borderWidth:1; focusWidth:0");
+        applyActionBtnStyle(btn);
         btn.setPreferredSize(new Dimension(28, 26));
         btn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         return btn;
+    }
+
+    private static void applyActionBtnStyle(JButton btn) {
+        if (btn == null) return;
+        btn.putClientProperty("FlatLaf.style", ChatColor.isDarkMode()
+                ? "arc:6; background:#252830; hoverBackground:#323744; borderColor:#3C414D; borderWidth:1; focusWidth:0"
+                : "arc:6; background:#FFFFFF; hoverBackground:#F1F5F9; borderColor:#D0D7DE; borderWidth:1; focusWidth:0");
     }
 
     public static JComponent buildFileTypeBadge(String filename) {

@@ -1,5 +1,6 @@
 package com.mycompany.bai4.ui;
 
+import com.mycompany.bai4.util.AppSettings;
 import com.mycompany.bai4.util.ChatColor;
 import com.mycompany.bai4.util.ChatFile;
 import com.mycompany.bai4.util.ChatFonts;
@@ -43,8 +44,9 @@ public class ChatUI extends JFrame {
 
     private final ChatClient client;
     private final String selfUsername;
-    private final String selfDisplayName;
+    private String selfDisplayName;
     private final String serverHost;
+    private final List<Runnable> themeRefreshers = new ArrayList<>();
 
     private final Map<String, MessageFeedPanel> conversationFeeds   = new LinkedHashMap<>();
     private final Map<String, String>           lastSenderPerConv   = new HashMap<>();
@@ -159,7 +161,7 @@ public class ChatUI extends JFrame {
     private static class RightInfoBodyPanel extends JPanel implements Scrollable {
         RightInfoBodyPanel() {
             setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
-            setBackground(Color.WHITE);
+            setBackground(ChatColor.BG_PANEL);
         }
         @Override public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
         @Override public int getScrollableUnitIncrement(Rectangle visibleRect, int orientation, int direction) { return 16; }
@@ -341,7 +343,11 @@ public class ChatUI extends JFrame {
         JPanel centerAndRight = new JPanel(new BorderLayout());
         centerAndRight.add(buildChatPanel(), BorderLayout.CENTER);
         rightInfoPanel = buildRightInfoPanel();
+        boolean initialRightOpen = AppSettings.isShowRightInfoPanel();
+        rightInfoPanel.setVisible(initialRightOpen);
         centerAndRight.add(rightInfoPanel,   BorderLayout.EAST);
+
+        themeRefreshers.add(() -> getContentPane().setBackground(ChatColor.BG_PAGE));
 
         add(leftCol,        BorderLayout.WEST);
         add(centerAndRight, BorderLayout.CENTER);
@@ -384,13 +390,17 @@ public class ChatUI extends JFrame {
         nav.add(navIcon(FluentIcons.Type.NAV_CONTACTS, "Danh bạ", false));
         nav.add(navIcon(FluentIcons.Type.NAV_TASKS,    "Công việc", false));
         nav.add(Box.createVerticalGlue());
-        nav.add(navIcon(FluentIcons.Type.NAV_CLOUD,    "Cloud của tôi", false));
-        nav.add(navIcon(FluentIcons.Type.NAV_SETTINGS, "Cài đặt (" + serverHost + ")", false));
+        nav.add(navIcon(FluentIcons.Type.NAV_CLOUD,    "Cloud của tôi", false, null));
+        nav.add(navIcon(FluentIcons.Type.NAV_SETTINGS, "Cài đặt (" + serverHost + ")", false, this::openSettingsDialog));
 
         return nav;
     }
 
     private JPanel navIcon(FluentIcons.Type iconType, String tooltip, boolean active) {
+        return navIcon(iconType, tooltip, active, null);
+    }
+
+    private JPanel navIcon(FluentIcons.Type iconType, String tooltip, boolean active, Runnable onClick) {
         final boolean[] hovered = {false};
         Icon normalIcon = active
                 ? FluentIcons.filled(iconType, 22, FluentIcons.ICON_NAV, false)
@@ -428,6 +438,11 @@ public class ChatUI extends JFrame {
                 lbl.setIcon(normalIcon);
                 wrap.repaint();
             }
+            @Override public void mousePressed(MouseEvent e) {
+                if (SwingUtilities.isLeftMouseButton(e) && onClick != null) {
+                    onClick.run();
+                }
+            }
         });
         return wrap;
     }
@@ -450,7 +465,7 @@ public class ChatUI extends JFrame {
             @Override protected void paintComponent(Graphics g) {
                 Graphics2D g2 = (Graphics2D) g.create();
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setColor(new Color(0xEAEDF0));
+                g2.setColor(ChatColor.BG_SEARCH_BAR);
                 g2.fillRoundRect(0, 0, getWidth(), getHeight(), 6, 6);
                 g2.dispose();
             }
@@ -603,7 +618,24 @@ public class ChatUI extends JFrame {
 
         JScrollPane scroll = new JScrollPane(convList);
         scroll.setBorder(null);
+        scroll.getViewport().setBackground(ChatColor.BG_SIDEBAR);
         scroll.getVerticalScrollBar().setUnitIncrement(16);
+
+        themeRefreshers.add(() -> {
+            sidebar.setBackground(ChatColor.BG_SIDEBAR);
+            sidebar.setBorder(new MatteBorder(0, 0, 0, 1, ChatColor.DIVIDER));
+            topContainer.setBackground(ChatColor.BG_SIDEBAR);
+            topContainer.setBorder(new MatteBorder(0, 0, 1, 0, ChatColor.DIVIDER));
+            searchRow.setBackground(ChatColor.BG_SIDEBAR);
+            searchField.setForeground(ChatColor.TEXT_MAIN);
+            searchField.setCaretColor(ChatColor.ACCENT);
+            filterRow.setBackground(ChatColor.BG_SIDEBAR);
+            categoryLbl.setForeground(ChatColor.TEXT_SUB);
+            styleFilterTab(tabAll, !filterUnreadOnly);
+            styleFilterTab(tabUnread, filterUnreadOnly);
+            convList.setBackground(ChatColor.BG_SIDEBAR);
+            scroll.getViewport().setBackground(ChatColor.BG_SIDEBAR);
+        });
 
         sidebar.add(topContainer, BorderLayout.NORTH);
         sidebar.add(scroll,       BorderLayout.CENTER);
@@ -753,7 +785,8 @@ public class ChatUI extends JFrame {
         JButton callBtn       = createHeaderVectorButton(FluentIcons.Type.CALL,       "Cuộc gọi thoại", false);
         JButton videoBtn      = createHeaderVectorButton(FluentIcons.Type.VIDEO,      "Cuộc gọi video", false);
         chatSearchBtn         = createHeaderVectorButton(FluentIcons.Type.SEARCH,     "Tìm kiếm tin nhắn (Ctrl+F)", false);
-        JButton toggleInfoBtn = createHeaderVectorButton(FluentIcons.Type.PANEL_INFO, "Thông tin hội thoại", true);
+        JButton toggleInfoBtn = createHeaderVectorButton(FluentIcons.Type.PANEL_INFO, "Thông tin hội thoại",
+                AppSettings.isShowRightInfoPanel());
 
         callBtn.addActionListener(e -> initiateCallFromHeader(false));
         videoBtn.addActionListener(e -> initiateCallFromHeader(true));
@@ -836,7 +869,7 @@ public class ChatUI extends JFrame {
         toolRow.add(moreTool);
 
         JPanel inputRow = new JPanel(new BorderLayout(8, 0));
-        inputRow.setBackground(Color.WHITE);
+        inputRow.setBackground(ChatColor.BG_PANEL);
         inputRow.setBorder(new EmptyBorder(10, 16, 12, 16));
 
         inputField = new EmojiInputPane(() -> "Nhập @, tin nhắn tới " + activeLabel);
@@ -920,12 +953,31 @@ public class ChatUI extends JFrame {
         inputBar.add(inputRow,      BorderLayout.CENTER);
         chatPanel.add(inputBar,     BorderLayout.SOUTH);
 
+        themeRefreshers.add(() -> {
+            chatPanel.setBackground(ChatColor.BG_PAGE);
+            titleBar.setBackground(ChatColor.BG_PANEL);
+            titleBar.setBorder(new CompoundBorder(
+                    new MatteBorder(0, 0, 1, 0, ChatColor.DIVIDER),
+                    new EmptyBorder(10, 16, 10, 16)));
+            chatTitleLbl.setForeground(ChatColor.TEXT_MAIN);
+            chatStatusLbl.setForeground(ChatColor.TEXT_SUB);
+            chatScroll.getViewport().setBackground(ChatColor.BG_PAGE);
+            inputBar.setBackground(ChatColor.BG_PANEL);
+            inputBar.setBorder(new MatteBorder(1, 0, 0, 0, ChatColor.DIVIDER));
+            toolRow.setBackground(ChatColor.BG_PANEL);
+            toolRow.setBorder(new CompoundBorder(
+                    new MatteBorder(0, 0, 1, 0, ChatColor.DIVIDER),
+                    new EmptyBorder(0, 8, 0, 8)));
+            inputRow.setBackground(ChatColor.BG_PANEL);
+            inputField.refreshThemeAndFont();
+        });
+
         return chatPanel;
     }
 
     private JPanel buildChatSearchBar() {
         JPanel bar = new JPanel(new BorderLayout(8, 0));
-        bar.setBackground(new Color(0xF8FAFC));
+        bar.setBackground(ChatColor.BG_SURFACE_ALT);
         bar.setBorder(new CompoundBorder(
                 new MatteBorder(0, 0, 1, 0, ChatColor.DIVIDER),
                 new EmptyBorder(6, 16, 6, 16)));
@@ -960,13 +1012,29 @@ public class ChatUI extends JFrame {
         JButton nextBtn = new JButton("▼");
         JButton closeBtn = new JButton(FluentIcons.of(FluentIcons.Type.CLOSE, 12, FluentIcons.ICON_DEFAULT));
         closeBtn.setRolloverIcon(FluentIcons.of(FluentIcons.Type.CLOSE, 12, FluentIcons.ICON_ACTIVE, true));
-        for (JButton b : new JButton[]{prevBtn, nextBtn, closeBtn}) {
+        JButton[] navBtns = {prevBtn, nextBtn, closeBtn};
+        for (JButton b : navBtns) {
             b.setFont(ChatFonts.symbol(11));
             b.setFocusPainted(false);
-            b.putClientProperty("FlatLaf.style", "arc:6; borderWidth:0; background:#EAEDF0; hoverBackground:#DFE4EA");
             b.setMargin(new Insets(3, 8, 3, 8));
             b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         }
+        Runnable restyleSearchNav = () -> {
+            bar.setBackground(ChatColor.BG_SURFACE_ALT);
+            bar.setBorder(new CompoundBorder(
+                    new MatteBorder(0, 0, 1, 0, ChatColor.DIVIDER),
+                    new EmptyBorder(6, 16, 6, 16)));
+            chatSearchCountLbl.setForeground(ChatColor.TEXT_SUB);
+            String st = ChatColor.isDarkMode()
+                    ? "arc:6; borderWidth:0; background:#2A2D36; hoverBackground:#353944; foreground:#E6EAF0"
+                    : "arc:6; borderWidth:0; background:#EAEDF0; hoverBackground:#DFE4EA; foreground:#081C36";
+            for (JButton b : navBtns) {
+                b.setForeground(ChatColor.TEXT_MAIN);
+                b.putClientProperty("FlatLaf.style", st);
+            }
+        };
+        restyleSearchNav.run();
+        themeRefreshers.add(restyleSearchNav);
         prevBtn.setToolTipText("Kết quả trước");
         nextBtn.setToolTipText("Kết quả tiếp theo");
         closeBtn.setToolTipText("Đóng tìm kiếm");
@@ -995,7 +1063,7 @@ public class ChatUI extends JFrame {
                 g2.dispose();
             }
         };
-        banner.setBackground(new Color(0xF0F7FF));
+        banner.setBackground(ChatColor.REPLY_BANNER_BG);
         banner.setBorder(new CompoundBorder(
                 new MatteBorder(0, 0, 1, 0, ChatColor.DIVIDER),
                 new EmptyBorder(6, 24, 6, 12)));
@@ -1008,6 +1076,14 @@ public class ChatUI extends JFrame {
 
         replyBannerPreviewLbl = new EmojiManager.SingleLineEmojiLabel(
                 "", ChatFonts.regular(12), ChatColor.TEXT_SUB, 15);
+
+        themeRefreshers.add(() -> {
+            banner.setBackground(ChatColor.REPLY_BANNER_BG);
+            banner.setBorder(new CompoundBorder(
+                    new MatteBorder(0, 0, 1, 0, ChatColor.DIVIDER),
+                    new EmptyBorder(6, 24, 6, 12)));
+            replyBannerPreviewLbl.setForeground(ChatColor.TEXT_SUB);
+        });
 
         textCol.add(replyBannerTitleLbl,   BorderLayout.NORTH);
         textCol.add(replyBannerPreviewLbl, BorderLayout.SOUTH);
@@ -1061,7 +1137,8 @@ public class ChatUI extends JFrame {
                 if (isAct || isHov) {
                     Graphics2D g2 = (Graphics2D) g.create();
                     g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                    g2.setColor(isAct ? ChatColor.SIDEBAR_SEL : new Color(0xEEF4FF));
+                    g2.setColor(isAct ? ChatColor.SIDEBAR_SEL
+                            : (ChatColor.isDarkMode() ? ChatColor.ICON_HOVER_BG : new Color(0xEEF4FF)));
                     g2.fillRoundRect(0, 0, getWidth(), getHeight(), 8, 8);
                     g2.dispose();
                 }
@@ -1092,7 +1169,7 @@ public class ChatUI extends JFrame {
                 if (hovered[0]) {
                     Graphics2D g2 = (Graphics2D) g.create();
                     g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                    g2.setColor(new Color(0xEEF4FF));
+                    g2.setColor(ChatColor.isDarkMode() ? ChatColor.ICON_HOVER_BG : new Color(0xEEF4FF));
                     g2.fillRoundRect(0, 0, getWidth(), getHeight(), 8, 8);
                     g2.dispose();
                 }
@@ -1173,7 +1250,7 @@ public class ChatUI extends JFrame {
                 return new Dimension(Integer.MAX_VALUE, pref != null ? pref.height : Integer.MAX_VALUE);
             }
         };
-        sec.setBackground(Color.WHITE);
+        sec.setBackground(ChatColor.BG_PANEL);
         sec.setBorder(border);
         sec.setAlignmentX(Component.CENTER_ALIGNMENT);
         return sec;
@@ -1187,7 +1264,7 @@ public class ChatUI extends JFrame {
             }
         };
         sec.setLayout(new BoxLayout(sec, BoxLayout.Y_AXIS));
-        sec.setBackground(Color.WHITE);
+        sec.setBackground(ChatColor.BG_PANEL);
         sec.setBorder(border);
         sec.setAlignmentX(Component.CENTER_ALIGNMENT);
         return sec;
@@ -1201,13 +1278,13 @@ public class ChatUI extends JFrame {
 
     private JPanel buildRightInfoPanel() {
         JPanel panel = new JPanel(new BorderLayout());
-        panel.setBackground(Color.WHITE);
+        panel.setBackground(ChatColor.BG_PANEL);
         panel.setPreferredSize(new Dimension(INFO_PANEL_WIDTH, 0));
         panel.setMinimumSize(new Dimension(INFO_PANEL_WIDTH, 0));
         panel.setBorder(new MatteBorder(0, 1, 0, 0, ChatColor.DIVIDER));
 
         JPanel header = new JPanel(new BorderLayout());
-        header.setBackground(Color.WHITE);
+        header.setBackground(ChatColor.BG_PANEL);
         header.setPreferredSize(new Dimension(INFO_PANEL_WIDTH, 63));
         header.setBorder(new MatteBorder(0, 0, 1, 0, ChatColor.DIVIDER));
         JLabel title = new JLabel("Thông tin hội thoại", SwingConstants.CENTER);
@@ -1301,8 +1378,13 @@ public class ChatUI extends JFrame {
         viewAllMediaBtn.setFont(ChatFonts.semibold(13));
         viewAllMediaBtn.setForeground(ChatColor.TEXT_MAIN);
         viewAllMediaBtn.setFocusPainted(false);
-        viewAllMediaBtn.putClientProperty("FlatLaf.style",
-                "arc:8; background:#EAEDF0; hoverBackground:#DFE4EA; pressedBackground:#D2D9E1; borderWidth:0; focusWidth:0");
+        Runnable restyleViewAll = () -> {
+            viewAllMediaBtn.setForeground(ChatColor.TEXT_MAIN);
+            viewAllMediaBtn.putClientProperty("FlatLaf.style", ChatColor.isDarkMode()
+                    ? "arc:8; background:#2A2D36; hoverBackground:#353944; pressedBackground:#3F4452; borderWidth:0; focusWidth:0"
+                    : "arc:8; background:#EAEDF0; hoverBackground:#DFE4EA; pressedBackground:#D2D9E1; borderWidth:0; focusWidth:0");
+        };
+        restyleViewAll.run();
         viewAllMediaBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         viewAllMediaBtn.setPreferredSize(new Dimension(0, 32));
 
@@ -1339,9 +1421,39 @@ public class ChatUI extends JFrame {
 
         JScrollPane scroll = new JScrollPane(rightInfoBody);
         scroll.setBorder(null);
-        scroll.getViewport().setBackground(Color.WHITE);
+        scroll.getViewport().setBackground(ChatColor.BG_PANEL);
         scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         scroll.getVerticalScrollBar().setUnitIncrement(16);
+
+        themeRefreshers.add(() -> {
+            panel.setBackground(ChatColor.BG_PANEL);
+            panel.setBorder(new MatteBorder(0, 1, 0, 0, ChatColor.DIVIDER));
+            header.setBackground(ChatColor.BG_PANEL);
+            header.setBorder(new MatteBorder(0, 0, 1, 0, ChatColor.DIVIDER));
+            title.setForeground(ChatColor.TEXT_MAIN);
+            rightInfoBody.setBackground(ChatColor.BG_PANEL);
+            scroll.getViewport().setBackground(ChatColor.BG_PANEL);
+            profileSec.setBackground(ChatColor.BG_PANEL);
+            profileSec.setBorder(new CompoundBorder(
+                    new MatteBorder(0, 0, 6, 0, ChatColor.BG_PAGE),
+                    new EmptyBorder(20, INFO_PAD_X, 16, INFO_PAD_X)));
+            infoNameLbl.setForeground(ChatColor.TEXT_MAIN);
+            metaSec.setBackground(ChatColor.BG_PANEL);
+            metaSec.setBorder(new CompoundBorder(
+                    new MatteBorder(0, 0, 6, 0, ChatColor.BG_PAGE),
+                    new EmptyBorder(12, INFO_PAD_X, 12, INFO_PAD_X)));
+            reminderRow.setForeground(ChatColor.TEXT_MAIN);
+            commonGroupRow.setForeground(ChatColor.TEXT_MAIN);
+            mediaSec.setBackground(ChatColor.BG_PANEL);
+            mediaSec.setBorder(new CompoundBorder(
+                    new MatteBorder(0, 0, 6, 0, ChatColor.BG_PAGE),
+                    new EmptyBorder(12, INFO_PAD_X, 14, INFO_PAD_X)));
+            mediaHeader.setForeground(ChatColor.TEXT_MAIN);
+            restyleViewAll.run();
+            fileSec.setBackground(ChatColor.BG_PANEL);
+            fileHeader.setForeground(ChatColor.TEXT_MAIN);
+            updateRightPanelActionStates();
+        });
 
         panel.add(header, BorderLayout.NORTH);
         panel.add(scroll, BorderLayout.CENTER);
@@ -1365,11 +1477,11 @@ public class ChatUI extends JFrame {
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                 boolean active = Boolean.TRUE.equals(item.getClientProperty("actionActive"));
                 if (active) {
-                    g2.setColor(new Color(0xDCEBFF));
+                    g2.setColor(ChatColor.SIDEBAR_SEL);
                 } else if (hovered[0]) {
-                    g2.setColor(new Color(0xE8F0FE));
+                    g2.setColor(ChatColor.BG_BUTTON_SOFT_HOVER);
                 } else {
-                    g2.setColor(new Color(0xF0F2F5));
+                    g2.setColor(ChatColor.BG_BUTTON_SOFT);
                 }
                 g2.fillOval(0, 0, 34, 34);
                 g2.dispose();
@@ -1479,8 +1591,8 @@ public class ChatUI extends JFrame {
                 };
                 thumb.setPreferredSize(new Dimension(58, 58));
                 thumb.setMinimumSize(new Dimension(0, 58));
-                thumb.setBackground(new Color(0xF0F2F5));
-                thumb.setBorder(new LineBorder(new Color(0xE2E8F0), 1, true));
+                thumb.setBackground(ChatColor.BG_SEARCH_BAR);
+                thumb.setBorder(new LineBorder(ChatColor.DIVIDER, 1, true));
                 if (bi != null) {
                     thumb.setToolTipText(imgFe.name());
                     thumb.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
@@ -1522,7 +1634,7 @@ public class ChatUI extends JFrame {
                         if (existsOnDisk && hovered[0]) {
                             Graphics2D g2 = (Graphics2D) g.create();
                             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                            g2.setColor(new Color(0xF1F5F9));
+                            g2.setColor(ChatColor.ROW_HOVER_BG);
                             g2.fillRoundRect(0, 1, getWidth(), getHeight() - 2, 8, 8);
                             g2.dispose();
                         }
@@ -1797,6 +1909,63 @@ public class ChatUI extends JFrame {
         conversationFeeds.computeIfAbsent(roomKey, k -> new MessageFeedPanel());
         lastMsgPreview.putIfAbsent(roomKey, members.size() + " thành viên");
         lastMsgTime.putIfAbsent(roomKey, "Mới tạo");
+    }
+
+    private void openSettingsDialog() {
+        SettingsDialog dlg = new SettingsDialog(
+                this,
+                client,
+                selfUsername,
+                selfDisplayName,
+                serverHost,
+                () -> CUSTOM_AVATARS.get(selfUsername),
+                this::chooseAndUploadAvatar,
+                client::logout,
+                dark -> {
+                    ChatClient.applyTheme(dark);
+                    applyThemeAndSettings();
+                },
+                this::applyThemeAndSettings
+        );
+        dlg.setVisible(true);
+    }
+
+    public void applyThemeAndSettings() {
+        emojiPickerPopup = null;
+        for (Runnable r : themeRefreshers) {
+            r.run();
+        }
+        for (MessageFeedPanel feed : conversationFeeds.values()) {
+            feed.setBackground(ChatColor.BG_PAGE);
+            for (Component c : feed.getComponents()) {
+                if (c instanceof JComponent jc) {
+                    Object mc = jc.getClientProperty("messageComp");
+                    if (mc instanceof ChatBubble cb) {
+                        cb.refreshThemeAndSettings();
+                        relayoutComponentRow(cb);
+                    } else if (mc instanceof ChatFile cf) {
+                        cf.refreshThemeAndSettings();
+                        relayoutComponentRow(cf);
+                    }
+                }
+            }
+            feed.revalidate();
+            feed.repaint();
+        }
+        refreshRightInfoSharedContent();
+        if (convList != null) convList.repaint();
+        SwingUtilities.updateComponentTreeUI(this);
+        revalidate();
+        repaint();
+    }
+
+    public void updateSelfDisplayName(String newName) {
+        if (newName == null || newName.isBlank()) return;
+        this.selfDisplayName = newName.trim();
+        setTitle("Zalo - " + this.selfDisplayName);
+        if (selfAvatarLabel != null) {
+            selfAvatarLabel.updateIdentity(this.selfDisplayName, false, selfUsername);
+        }
     }
 
     public void updateUserAvatar(String username, BufferedImage img) {
@@ -2449,14 +2618,14 @@ public class ChatUI extends JFrame {
             @Override protected void paintComponent(Graphics g) {
                 Graphics2D g2 = (Graphics2D) g.create();
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setColor(new Color(0xB6BEC9));
+                g2.setColor(ChatColor.isDarkMode() ? new Color(0x2C3038) : new Color(0xB6BEC9));
                 g2.fillRoundRect(0, 0, getWidth(), getHeight(), getHeight(), getHeight());
                 g2.dispose();
                 super.paintComponent(g);
             }
         };
         pill.setFont(ChatFonts.regular(11));
-        pill.setForeground(Color.WHITE);
+        pill.setForeground(ChatColor.isDarkMode() ? ChatColor.TEXT_MAIN : Color.WHITE);
         pill.setBorder(new EmptyBorder(3, 14, 3, 14));
 
         JPanel row = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 6));
@@ -2571,7 +2740,7 @@ public class ChatUI extends JFrame {
         } else if (!isSelf) {
             unreadCounts.merge(convId, 1, Integer::sum);
             if (convList != null) convList.repaint();
-            if (!mutedConvs.contains(convId) && isDisplayable()) {
+            if (AppSettings.isSoundEnabled() && !mutedConvs.contains(convId) && isDisplayable()) {
                 Toolkit.getDefaultToolkit().beep();
             }
         }

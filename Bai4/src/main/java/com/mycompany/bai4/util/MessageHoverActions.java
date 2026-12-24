@@ -186,9 +186,9 @@ public class MessageHoverActions {
                 int w = getWidth(), h = getHeight();
                 Graphics2D g2 = (Graphics2D) g.create();
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setColor(hovered[0] ? new Color(0xF0F7FF) : Color.WHITE);
+                g2.setColor(hovered[0] ? ChatColor.HOVER_BTN_HOVER_BG : ChatColor.HOVER_BTN_BG);
                 g2.fillOval(0, 0, w - 1, h - 1);
-                g2.setColor(hovered[0] ? ChatColor.ACCENT : new Color(0xE2E8F0));
+                g2.setColor(hovered[0] ? ChatColor.ACCENT : ChatColor.HOVER_BTN_BORDER);
                 g2.drawOval(0, 0, w - 1, h - 1);
 
                 Color fg = hovered[0] ? FluentIcons.ICON_ACTIVE : FluentIcons.ICON_DEFAULT;
@@ -233,9 +233,9 @@ public class MessageHoverActions {
                 int w = getWidth(), h = getHeight();
                 Graphics2D g2 = (Graphics2D) g.create();
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setColor(hovered[0] ? new Color(0xF0F7FF) : Color.WHITE);
+                g2.setColor(hovered[0] ? ChatColor.HOVER_BTN_HOVER_BG : ChatColor.HOVER_BTN_BG);
                 g2.fillOval(0, 0, w - 1, h - 1);
-                g2.setColor(hovered[0] ? ChatColor.ACCENT : new Color(0xE2E8F0));
+                g2.setColor(hovered[0] ? ChatColor.ACCENT : ChatColor.HOVER_BTN_BORDER);
                 g2.drawOval(0, 0, w - 1, h - 1);
                 g2.dispose();
                 super.paintComponent(g);

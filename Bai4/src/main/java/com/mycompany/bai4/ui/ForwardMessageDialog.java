@@ -134,8 +134,7 @@ public class ForwardMessageDialog extends JDialog {
         forwardBtn.setFocusPainted(false);
         forwardBtn.setEnabled(false);
         forwardBtn.putClientProperty("FlatLaf.style",
-                "arc:8; background:#0068FF; hoverBackground:#0056D6; pressedBackground:#0046B0; foreground:#FFFFFF; borderWidth:0");
-        forwardBtn.setBorder(new EmptyBorder(7, 16, 7, 16));
+                "arc:8; margin:6,16,6,16; background:#0068FF; hoverBackground:#0056D6; pressedBackground:#0046B0; foreground:#FFFFFF; borderWidth:0");
         forwardBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         forwardBtn.addActionListener(e -> onSubmit());
 

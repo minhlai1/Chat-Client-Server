@@ -410,6 +410,13 @@ public class EmojiManager {
         } catch (IOException ignored) {}
     }
 
+    public static synchronized void clearRecentEmojis(String username) {
+        Path file = getRecentFilePath(username);
+        try {
+            Files.deleteIfExists(file);
+        } catch (IOException ignored) {}
+    }
+
     public static EmojiItem findEmojiItem(String unicode) {
         if (unicode == null) return null;
         EmojiItem item = UNICODE_MAP.get(unicode);

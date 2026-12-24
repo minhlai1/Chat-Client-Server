@@ -1,10 +1,14 @@
 package com.mycompany.bai4.client;
 
+import com.formdev.flatlaf.FlatDarkLaf;
+import com.formdev.flatlaf.FlatLaf;
 import com.formdev.flatlaf.FlatLightLaf;
 import com.mycompany.bai4.net.UdpCallEngine;
 import com.mycompany.bai4.ui.CallWindow;
 import com.mycompany.bai4.ui.ChatUI;
 import com.mycompany.bai4.ui.LoginDialog;
+import com.mycompany.bai4.util.AppSettings;
+import com.mycompany.bai4.util.ChatColor;
 import com.mycompany.bai4.util.ChatFonts;
 import com.mycompany.bai4.ui.RegisterDialog;
 import com.mycompany.bai4.server.ChatServer;
@@ -20,6 +24,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
 import java.util.Base64;
+import java.util.function.BiConsumer;
 
 public class ChatClient {
 
@@ -40,7 +45,21 @@ public class ChatClient {
      * Khởi tạo giao diện FlatLightLaf và cấu hình mặc định chuẩn Zalo PC.
      */
     public static void setupFlatLaf() {
-        FlatLightLaf.setup();
+        applyTheme(AppSettings.isDarkTheme());
+    }
+
+    public static void applyTheme(boolean dark) {
+        ChatColor.applyTheme(dark);
+        if (dark) {
+            FlatDarkLaf.setup();
+        } else {
+            FlatLightLaf.setup();
+        }
+        applyFlatDefaults(dark);
+        FlatLaf.updateUI();
+    }
+
+    private static void applyFlatDefaults(boolean dark) {
         UIManager.put("defaultFont", ChatFonts.regular(13));
         UIManager.put("Component.accentColor", new Color(0x0068FF));
         UIManager.put("Component.focusColor", new Color(0x0068FF));
@@ -58,9 +77,9 @@ public class ChatClient {
         UIManager.put("ScrollBar.thumbInsets", new Insets(2, 2, 2, 2));
         UIManager.put("ScrollBar.trackInsets", new Insets(0, 0, 0, 0));
         UIManager.put("ScrollBar.showButtons", false);
-        UIManager.put("ScrollBar.thumb", new Color(0xCBD5E1));
-        UIManager.put("ScrollBar.hoverThumbColor", new Color(0x94A3B8));
-        UIManager.put("ScrollBar.pressedThumbColor", new Color(0x64748B));
+        UIManager.put("ScrollBar.thumb", dark ? new Color(0x475569) : new Color(0xCBD5E1));
+        UIManager.put("ScrollBar.hoverThumbColor", dark ? new Color(0x64748B) : new Color(0x94A3B8));
+        UIManager.put("ScrollBar.pressedThumbColor", dark ? new Color(0x94A3B8) : new Color(0x64748B));
         UIManager.put("ScrollBar.track", new Color(0, 0, 0, 0));
 
         UIManager.put("TitlePane.unifiedBackground", true);
@@ -74,10 +93,16 @@ public class ChatClient {
 
     private String username;
     private String displayName;
+    private String lastServerHost = "localhost";
+    private int    lastServerPort = ChatServer.PORT;
+    private volatile boolean intentionalLogout = false;
 
     private ChatUI window;
     private final Map<String, String> userDisplayMap = new HashMap<>();
-    private final File downloadDir;
+    private volatile File downloadDir;
+
+    private volatile BiConsumer<Boolean, String> profileUpdateListener;
+    private volatile BiConsumer<Boolean, String> passwordChangeListener;
 
     private volatile CallState callState = CallState.IDLE;
     private volatile long currentCallId = 0L;
@@ -92,9 +117,18 @@ public class ChatClient {
     private javax.swing.Timer callRingTimeoutTimer;
 
     public ChatClient() {
-        downloadDir = new File(System.getProperty("user.home"),
-                "Downloads" + File.separator + "ChatFiles");
-        downloadDir.mkdirs();
+        downloadDir = AppSettings.getDownloadDir();
+    }
+
+    public File getDownloadDir() {
+        return downloadDir;
+    }
+
+    public void setDownloadDir(File dir) {
+        if (dir != null) {
+            AppSettings.setDownloadDir(dir);
+            this.downloadDir = AppSettings.getDownloadDir();
+        }
     }
 
     public void launch() {
@@ -122,6 +156,8 @@ public class ChatClient {
                 showLogin(r.host, r.port, r.username);
                 return;
             }
+            this.lastServerHost = r.host;
+            this.lastServerPort = r.port;
             netOut.println("JOIN:" + username);
             window = new ChatUI(this, username, displayName, r.host);
             window.setVisible(true);
@@ -205,6 +241,10 @@ public class ChatClient {
         if (netOut != null) netOut.println(line);
     }
 
+    public boolean isConnected() {
+        return socket != null && !socket.isClosed() && netOut != null;
+    }
+
     public void closeConnection() {
         cleanupCallResources(CallState.ENDED);
         try { if (socket != null) socket.close(); } catch (IOException ignored) {}
@@ -255,6 +295,42 @@ public class ChatClient {
         if (base64Png != null && !base64Png.isBlank()) {
             sendLine("SET_AVATAR:" + base64Png);
         }
+    }
+
+    public void updateDisplayName(String newDisplayName) {
+        if (newDisplayName != null && !newDisplayName.isBlank()) {
+            sendLine("UPDATE_PROFILE:" + b64Enc(newDisplayName.trim()));
+        }
+    }
+
+    public void changePassword(String oldPwd, String newPwd) {
+        if (oldPwd != null && newPwd != null) {
+            sendLine("CHANGE_PASSWORD:" + b64Enc(oldPwd) + ":" + b64Enc(newPwd));
+        }
+    }
+
+    public void setProfileUpdateListener(BiConsumer<Boolean, String> listener) {
+        this.profileUpdateListener = listener;
+    }
+
+    public void setPasswordChangeListener(BiConsumer<Boolean, String> listener) {
+        this.passwordChangeListener = listener;
+    }
+
+    public void logout() {
+        intentionalLogout = true;
+        cleanupCallResources(CallState.ENDED);
+        String prevUser = username != null ? username : "";
+        ChatUI oldWindow = window;
+        window = null;
+        username = null;
+        displayName = null;
+        closeSocket();
+        SwingUtilities.invokeLater(() -> {
+            if (oldWindow != null) oldWindow.dispose();
+            intentionalLogout = false;
+            showLogin(lastServerHost, lastServerPort, prevUser);
+        });
     }
 
     public void updateConversationPref(String convId, boolean pinned, boolean muted) {
@@ -524,7 +600,9 @@ public class ChatClient {
                 while ((line = netIn.readLine()) != null) handleIncoming(line);
             } catch (IOException e) {
                 cleanupCallResources(CallState.FAILED);
-                SwingUtilities.invokeLater(() -> { if (window != null) window.setDisconnected(); });
+                if (!intentionalLogout) {
+                    SwingUtilities.invokeLater(() -> { if (window != null) window.setDisconnected(); });
+                }
             }
         });
         t.setDaemon(true);
@@ -733,6 +811,35 @@ public class ChatClient {
                 }
             }
             SwingUtilities.invokeLater(() -> window.updateAllUsers(users));
+
+        } else if (line.startsWith("PROFILE_UPDATED:")) {
+            String[] p = line.split(":", 3);
+            if (p.length == 3) {
+                boolean ok = "OK".equals(p[1]);
+                String val = b64Dec(p[2]);
+                if (ok && !val.isEmpty()) {
+                    this.displayName = val;
+                    if (username != null) userDisplayMap.put(username, val);
+                }
+                SwingUtilities.invokeLater(() -> {
+                    if (ok && window != null && !val.isEmpty()) {
+                        window.updateSelfDisplayName(val);
+                    }
+                    BiConsumer<Boolean, String> l = profileUpdateListener;
+                    if (l != null) l.accept(ok, val);
+                });
+            }
+
+        } else if (line.startsWith("PASSWORD_CHANGED:")) {
+            String[] p = line.split(":", 3);
+            if (p.length == 3) {
+                boolean ok = "OK".equals(p[1]);
+                String msg = b64Dec(p[2]);
+                SwingUtilities.invokeLater(() -> {
+                    BiConsumer<Boolean, String> l = passwordChangeListener;
+                    if (l != null) l.accept(ok, msg);
+                });
+            }
 
         } else if (line.startsWith("AVATAR_UPDATE:")) {
             String[] p = line.split(":", 3);

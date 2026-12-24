@@ -96,6 +96,15 @@ public class MessageReactionBar {
         this.onPopupClosed = onPopupClosed;
     }
 
+    public void refreshTheme() {
+        if (hoverBarWindow != null) {
+            hoverBarWindow.dispose();
+            hoverBarWindow = null;
+        }
+        rebuildReactionPills();
+        triggerButton.repaint();
+    }
+
     public boolean isPopupOpen() {
         return (hoverBarWindow != null && hoverBarWindow.isVisible()) || extendedPickerOpen;
     }
@@ -145,9 +154,9 @@ public class MessageReactionBar {
                 int w = getWidth(), h = getHeight();
                 Graphics2D g2 = (Graphics2D) g.create();
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setColor(hovered[0] ? new Color(0xF0F7FF) : Color.WHITE);
+                g2.setColor(hovered[0] ? ChatColor.HOVER_BTN_HOVER_BG : ChatColor.HOVER_BTN_BG);
                 g2.fillRoundRect(0, 0, w - 1, h - 1, h, h);
-                g2.setColor(hovered[0] ? ChatColor.ACCENT : new Color(0xD0D7DE));
+                g2.setColor(hovered[0] ? ChatColor.ACCENT : ChatColor.HOVER_BTN_BORDER);
                 g2.drawRoundRect(0, 0, w - 1, h - 1, h, h);
                 g2.dispose();
                 super.paintComponent(g);
@@ -251,10 +260,10 @@ public class MessageReactionBar {
                 g2.setColor(new Color(0, 0, 0, 10));
                 g2.fillRoundRect(1, 2, w - 2, h - 2, h - 2, h - 2);
 
-                g2.setColor(Color.WHITE);
+                g2.setColor(ChatColor.POPUP_BG);
                 g2.fillRoundRect(1, 1, w - 3, h - 4, h - 4, h - 4);
 
-                g2.setColor(new Color(0xE2E8F0));
+                g2.setColor(ChatColor.POPUP_BORDER);
                 g2.drawRoundRect(1, 1, w - 3, h - 4, h - 4, h - 4);
                 g2.dispose();
             }
@@ -300,7 +309,8 @@ public class MessageReactionBar {
                 if (hovered[0] || sel) {
                     Graphics2D g2 = (Graphics2D) g.create();
                     g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                    g2.setColor(sel ? new Color(0xDBEAFE) : new Color(0xF1F5F9));
+                    Color selBg = ChatColor.isDarkMode() ? new Color(0x1E3A5F) : new Color(0xDBEAFE);
+                    g2.setColor(sel ? selBg : ChatColor.ROW_HOVER_BG);
                     g2.fillOval(1, 1, getWidth() - 2, getHeight() - 2);
                     if (sel) {
                         g2.setColor(ChatColor.ACCENT);
@@ -355,7 +365,7 @@ public class MessageReactionBar {
             protected void paintComponent(Graphics g) {
                 Graphics2D g2 = (Graphics2D) g.create();
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setColor(hovered[0] ? new Color(0xE2E8F0) : new Color(0xF1F5F9));
+                g2.setColor(hovered[0] ? ChatColor.BG_BUTTON_SOFT_HOVER : ChatColor.BG_BUTTON_SOFT);
                 g2.fillOval(2, 2, getWidth() - 4, getHeight() - 4);
                 g2.dispose();
                 super.paintComponent(g);
@@ -517,13 +527,15 @@ public class MessageReactionBar {
                 g2.fillRoundRect(0, 1, w - 1, h - 1, h, h);
 
                 if (reactedByMe) {
-                    g2.setColor(hovered[0] ? new Color(0xCFE5FF) : new Color(0xE1F0FF));
+                    Color rHover = ChatColor.isDarkMode() ? new Color(0x254A73) : new Color(0xCFE5FF);
+                    Color rNorm  = ChatColor.isDarkMode() ? new Color(0x1B3A5C) : new Color(0xE1F0FF);
+                    g2.setColor(hovered[0] ? rHover : rNorm);
                 } else {
-                    g2.setColor(hovered[0] ? new Color(0xF1F5F9) : Color.WHITE);
+                    g2.setColor(hovered[0] ? ChatColor.ROW_HOVER_BG : ChatColor.POPUP_BG);
                 }
                 g2.fillRoundRect(0, 0, w - 1, h - 2, h, h);
 
-                g2.setColor(reactedByMe ? new Color(0x74B4FF) : new Color(0xCBD5E1));
+                g2.setColor(reactedByMe ? new Color(0x74B4FF) : ChatColor.POPUP_BORDER);
                 g2.drawRoundRect(0, 0, w - 1, h - 2, h, h);
                 g2.dispose();
                 super.paintComponent(g);

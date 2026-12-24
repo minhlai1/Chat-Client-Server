@@ -38,6 +38,10 @@ public class ChatBubble extends JPanel {
     private JLabel triggerBtn;
     private JPanel statusRow;
     private JLabel statusLbl;
+    private InlineMessagePanel messageContent;
+    private JLabel timeLbl;
+    private JLabel recalledLbl;
+    private EmojiManager.SingleLineEmojiLabel quotePreviewLbl;
 
     private final Runnable onReplyAction;
     private final Runnable onForwardAction;
@@ -131,11 +135,11 @@ public class ChatBubble extends JPanel {
                     fill = new Color(0xFEF9C3);
                     border = new Color(0xFACC15);
                 } else if (ChatBubble.this.recalled) {
-                    fill = new Color(0xF5F7FA);
-                    border = new Color(0xE2E8F0);
+                    fill = ChatColor.BG_SURFACE_ALT;
+                    border = ChatColor.DIVIDER;
                 } else {
                     fill = isSelf ? ChatColor.BUBBLE_SELF : ChatColor.BUBBLE_OTHER;
-                    border = isSelf ? new Color(0xB8DCFF) : ChatColor.BUBBLE_OTHER_BORDER;
+                    border = isSelf ? ChatColor.BUBBLE_SELF_BORDER : ChatColor.BUBBLE_OTHER_BORDER;
                 }
                 g2.setColor(fill);
                 g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, ARC, ARC);
@@ -231,7 +235,7 @@ public class ChatBubble extends JPanel {
             bubbleBody.add(quoteBox, BorderLayout.NORTH);
         }
 
-        Font msgFont = pickEmojiCapableFont(14);
+        Font msgFont = pickEmojiCapableFont(AppSettings.getMessageFontSize());
         Color fgColor = isSelf ? ChatColor.BUBBLE_SELF_TEXT : ChatColor.BUBBLE_OTHER_TEXT;
 
         List<EmojiManager.TextSegment> segments = EmojiManager.tokenizeMessage(text);
@@ -245,7 +249,7 @@ public class ChatBubble extends JPanel {
             emojiPixelSize = 20;
         }
 
-        InlineMessagePanel messageContent = new InlineMessagePanel(
+        messageContent = new InlineMessagePanel(
                 segments, msgFont, fgColor, MAX_WIDTH, emojiPixelSize);
         bubbleBody.add(messageContent, BorderLayout.CENTER);
 
@@ -269,7 +273,7 @@ public class ChatBubble extends JPanel {
             protected void paintComponent(Graphics g) {
                 Graphics2D g2 = (Graphics2D) g.create();
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setColor(isSelf ? new Color(0xC8E3FF) : new Color(0xF1F5F9));
+                g2.setColor(isSelf ? ChatColor.QUOTE_SELF_BG : ChatColor.QUOTE_OTHER_BG);
                 g2.fillRoundRect(0, 0, getWidth(), getHeight(), 8, 8);
                 g2.setColor(ChatColor.ACCENT);
                 g2.fillRoundRect(0, 0, 3, getHeight(), 3, 3);
@@ -284,11 +288,11 @@ public class ChatBubble extends JPanel {
         senderLbl.setFont(ChatFonts.semibold(11));
         senderLbl.setForeground(ChatColor.ACCENT);
 
-        EmojiManager.SingleLineEmojiLabel previewLbl = new EmojiManager.SingleLineEmojiLabel(
+        quotePreviewLbl = new EmojiManager.SingleLineEmojiLabel(
                 safePreview, ChatFonts.regular(12), ChatColor.TEXT_SUB, 14);
 
         quote.add(senderLbl, BorderLayout.NORTH);
-        quote.add(previewLbl, BorderLayout.SOUTH);
+        quote.add(quotePreviewLbl, BorderLayout.SOUTH);
 
         quote.addMouseListener(new MouseAdapter() {
             @Override
@@ -308,7 +312,7 @@ public class ChatBubble extends JPanel {
 
         JPanel footer = new JPanel(new BorderLayout());
         footer.setOpaque(false);
-        JLabel timeLbl = new JLabel(timeLabel);
+        timeLbl = new JLabel(timeLabel);
         timeLbl.setFont(ChatFonts.regular(11));
         timeLbl.setForeground(ChatColor.TEXT_SUB);
         footer.add(timeLbl, BorderLayout.WEST);
@@ -320,7 +324,7 @@ public class ChatBubble extends JPanel {
         boolean show = isSelf && !recalled && !deliveryStatus.isEmpty();
         if (show) {
             statusLbl.setText(formatStatusText(deliveryStatus));
-            statusRow.setVisible(showDeliveryStatus && !statusLbl.getText().isEmpty());
+            statusRow.setVisible(showDeliveryStatus && AppSettings.isShowDeliveryStatus() && !statusLbl.getText().isEmpty());
         } else {
             statusLbl.setText("");
             statusRow.setVisible(false);
@@ -331,6 +335,30 @@ public class ChatBubble extends JPanel {
         if (this.showDeliveryStatus == show) return;
         this.showDeliveryStatus = show;
         refreshStatusPill();
+        revalidate();
+        repaint();
+    }
+
+    public void refreshThemeAndSettings() {
+        if (!recalled && messageContent != null) {
+            bubbleBody.remove(messageContent);
+            Font msgFont = pickEmojiCapableFont(AppSettings.getMessageFontSize());
+            Color fgColor = isSelf ? ChatColor.BUBBLE_SELF_TEXT : ChatColor.BUBBLE_OTHER_TEXT;
+            List<EmojiManager.TextSegment> segments = EmojiManager.tokenizeMessage(rawText);
+            int emojiOnlyCount = EmojiManager.countEmojisIfEmojiOnly(segments);
+            int emojiPixelSize = (emojiOnlyCount >= 1 && emojiOnlyCount <= 3) ? 34 : (emojiOnlyCount > 3 ? 24 : 20);
+            messageContent = new InlineMessagePanel(segments, msgFont, fgColor, MAX_WIDTH, emojiPixelSize);
+            bubbleBody.add(messageContent, BorderLayout.CENTER);
+            attachContextMenu(messageContent);
+            hoverActions.registerHoverTargets(messageContent);
+            relayoutLayered(true);
+        }
+        if (timeLbl != null) timeLbl.setForeground(ChatColor.TEXT_SUB);
+        if (recalledLbl != null) recalledLbl.setForeground(ChatColor.TEXT_SUB);
+        if (quotePreviewLbl != null) quotePreviewLbl.setForeground(ChatColor.TEXT_SUB);
+        refreshStatusPill();
+        reactionBar.refreshTheme();
+        bubbleBody.revalidate();
         revalidate();
         repaint();
     }
@@ -350,7 +378,7 @@ public class ChatBubble extends JPanel {
         hoverActions.setRecalled(true);
         refreshStatusPill();
 
-        JLabel recalledLbl = new JLabel("Tin nhắn đã được thu hồi");
+        recalledLbl = new JLabel("Tin nhắn đã được thu hồi");
         recalledLbl.setFont(ChatFonts.italic(13));
         recalledLbl.setForeground(ChatColor.TEXT_SUB);
         recalledLbl.setBorder(new EmptyBorder(0, 0, 0, 6));
