@@ -13,6 +13,16 @@ import java.util.Map;
 
 public class UserStore {
 
+    public record UserRecord(
+            String username,
+            String displayName,
+            boolean locked,
+            boolean hasAvatar,
+            String createdAt,
+            String lastLogin,
+            int messageCount
+    ) {}
+
     public UserStore() {
         // Tạo bảng nếu chưa có
         DatabaseConnection.initSchema();
@@ -204,6 +214,163 @@ public class UserStore {
             }
         } catch (SQLException e) {
             System.err.println("[UserStore] Lỗi kiểm tra tồn tại: " + e.getMessage());
+        }
+        return false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Quản trị tài khoản phía Server
+    // -------------------------------------------------------------------------
+
+    public boolean isDatabaseReachable() {
+        try (Connection conn = DatabaseConnection.getConnection()) {
+            return conn != null && !conn.isClosed();
+        } catch (SQLException e) {
+            return false;
+        }
+    }
+
+    public List<UserRecord> getAllUserDetails() {
+        List<UserRecord> list = new ArrayList<>();
+        String sql = """
+                SELECT u.username, u.display_name,
+                       COALESCE(u.is_locked, 0) AS is_locked,
+                       (u.avatar_base64 IS NOT NULL AND u.avatar_base64 <> '') AS has_avatar,
+                       COALESCE(DATE_FORMAT(u.created_at, '%d/%m/%Y %H:%i'), '—') AS created_at,
+                       COALESCE(DATE_FORMAT(u.last_login, '%d/%m/%Y %H:%i'), 'Chưa đăng nhập') AS last_login,
+                       (SELECT COUNT(*) FROM messages m WHERE m.from_user = u.username) AS msg_count
+                FROM users u
+                ORDER BY u.username ASC
+                """;
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                list.add(new UserRecord(
+                        rs.getString("username"),
+                        rs.getString("display_name"),
+                        rs.getBoolean("is_locked"),
+                        rs.getBoolean("has_avatar"),
+                        rs.getString("created_at"),
+                        rs.getString("last_login"),
+                        rs.getInt("msg_count")
+                ));
+            }
+        } catch (SQLException e) {
+            System.err.println("[UserStore] Lỗi tải chi tiết tài khoản: " + e.getMessage());
+        }
+        return list;
+    }
+
+    public boolean isLocked(String username) {
+        if (username == null || username.isBlank()) return false;
+        String sql = "SELECT COALESCE(is_locked, 0) FROM users WHERE username = ?";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, username);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) return rs.getInt(1) != 0;
+            }
+        } catch (SQLException e) {
+            System.err.println("[UserStore] Lỗi kiểm tra trạng thái khóa: " + e.getMessage());
+        }
+        return false;
+    }
+
+    public void recordLastLogin(String username) {
+        if (username == null || username.isBlank()) return;
+        String sql = "UPDATE users SET last_login = CURRENT_TIMESTAMP WHERE username = ?";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, username);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            System.err.println("[UserStore] Lỗi cập nhật last_login: " + e.getMessage());
+        }
+    }
+
+    public boolean setLocked(String username, boolean locked) {
+        if (username == null || username.isBlank()) return false;
+        String sql = "UPDATE users SET is_locked = ? WHERE username = ?";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, locked ? 1 : 0);
+            ps.setString(2, username);
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            System.err.println("[UserStore] Lỗi khóa/mở khóa tài khoản: " + e.getMessage());
+        }
+        return false;
+    }
+
+    public boolean resetPassword(String username, String newPlainPassword) {
+        if (username == null || username.isBlank() || newPlainPassword == null || newPlainPassword.length() < 6) {
+            return false;
+        }
+        String sql = "UPDATE users SET password_hash = ? WHERE username = ?";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, hash(newPlainPassword));
+            ps.setString(2, username);
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            System.err.println("[UserStore] Lỗi đặt lại mật khẩu: " + e.getMessage());
+        }
+        return false;
+    }
+
+    public boolean clearAvatar(String username) {
+        if (username == null || username.isBlank()) return false;
+        String sql = "UPDATE users SET avatar_base64 = NULL WHERE username = ?";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, username);
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            System.err.println("[UserStore] Lỗi xóa avatar: " + e.getMessage());
+        }
+        return false;
+    }
+
+    public synchronized boolean deleteUser(String username, boolean deleteMessages) {
+        if (username == null || username.isBlank()) return false;
+        try (Connection conn = DatabaseConnection.getConnection()) {
+            try (PreparedStatement ps = conn.prepareStatement("DELETE FROM chat_room_members WHERE username = ?")) {
+                ps.setString(1, username);
+                ps.executeUpdate();
+            }
+            try (PreparedStatement ps = conn.prepareStatement("DELETE FROM user_conv_prefs WHERE username = ?")) {
+                ps.setString(1, username);
+                ps.executeUpdate();
+            }
+            try (PreparedStatement ps = conn.prepareStatement("DELETE FROM message_reactions WHERE username = ?")) {
+                ps.setString(1, username);
+                ps.executeUpdate();
+            }
+            try (PreparedStatement ps = conn.prepareStatement("DELETE FROM message_deletions WHERE username = ?")) {
+                ps.setString(1, username);
+                ps.executeUpdate();
+            }
+            if (deleteMessages) {
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "DELETE FROM messages WHERE from_user = ? OR (type = 'private' AND to_user = ?)")) {
+                    ps.setString(1, username);
+                    ps.setString(2, username);
+                    ps.executeUpdate();
+                }
+            }
+            int affected;
+            try (PreparedStatement ps = conn.prepareStatement("DELETE FROM users WHERE username = ?")) {
+                ps.setString(1, username);
+                affected = ps.executeUpdate();
+            }
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "DELETE r FROM chat_rooms r LEFT JOIN chat_room_members m ON r.room_key = m.room_key WHERE m.room_key IS NULL")) {
+                ps.executeUpdate();
+            }
+            return affected > 0;
+        } catch (SQLException e) {
+            System.err.println("[UserStore] Lỗi xóa tài khoản: " + e.getMessage());
         }
         return false;
     }

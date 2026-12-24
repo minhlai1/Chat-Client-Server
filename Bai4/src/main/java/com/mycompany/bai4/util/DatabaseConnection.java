@@ -23,7 +23,10 @@ public class DatabaseConnection {
                     username      VARCHAR(50)  NOT NULL PRIMARY KEY,
                     password_hash VARCHAR(64)  NOT NULL,
                     display_name  VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
-                    avatar_base64 LONGTEXT     NULL
+                    avatar_base64 LONGTEXT     NULL,
+                    is_locked     TINYINT(1)   NOT NULL DEFAULT 0,
+                    created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    last_login    DATETIME     NULL
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE utf8mb4_unicode_ci;
                 """;
 
@@ -114,7 +117,10 @@ public class DatabaseConnection {
                 "ALTER TABLE message_reactions ADD COLUMN created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP",
                 "ALTER TABLE message_reactions ADD COLUMN updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP",
                 "ALTER TABLE message_reactions ADD UNIQUE KEY uq_msg_user (message_id, username)",
-                "ALTER TABLE message_reactions ADD INDEX idx_reaction_msg (message_id)"
+                "ALTER TABLE message_reactions ADD INDEX idx_reaction_msg (message_id)",
+                "ALTER TABLE users ADD COLUMN is_locked TINYINT(1) NOT NULL DEFAULT 0",
+                "ALTER TABLE users ADD COLUMN created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP",
+                "ALTER TABLE users ADD COLUMN last_login DATETIME NULL"
         };
 
         try (Connection conn = getConnection();

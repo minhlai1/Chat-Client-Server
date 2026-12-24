@@ -34,6 +34,11 @@ public class MessageStore {
 
     public record ConvPref(String convId, boolean pinned, boolean muted) {}
 
+    public record ServerStats(int totalUsers, int lockedUsers, int totalMessages, int totalFiles, int totalRooms) {}
+
+    public record RoomSummary(String roomKey, String name, String createdBy, String createdAt,
+                              List<String> members, int messageCount) {}
+
     public static long saveGroupMessage(String fromUser, String fromDisplay, String content) {
         return saveGroupMessage(fromUser, fromDisplay, content, -1L, null, null, "sent");
     }
@@ -767,6 +772,210 @@ public class MessageStore {
             System.err.println("[MessageStore] Lỗi tải tùy chọn hội thoại: " + e.getMessage());
         }
         return list;
+    }
+
+    // ══════════════════════════════════════════════════════════════════════════
+    // Thống kê, Quản trị nhóm & Kiểm duyệt tin nhắn (Server Admin)
+    // ══════════════════════════════════════════════════════════════════════════
+
+    public static ServerStats getServerStats() {
+        try (Connection conn = DatabaseConnection.getConnection()) {
+            int users = queryCount(conn, "SELECT COUNT(*) FROM users");
+            int locked = queryCount(conn, "SELECT COUNT(*) FROM users WHERE COALESCE(is_locked, 0) = 1");
+            int msgs = queryCount(conn, "SELECT COUNT(*) FROM messages");
+            int files = queryCount(conn, "SELECT COUNT(*) FROM messages WHERE content LIKE '[FILE_DATA]:%'");
+            int rooms = queryCount(conn, "SELECT COUNT(*) FROM chat_rooms");
+            return new ServerStats(users, locked, msgs, files, rooms);
+        } catch (SQLException e) {
+            System.err.println("[MessageStore] Lỗi thống kê server: " + e.getMessage());
+        }
+        return new ServerStats(0, 0, 0, 0, 0);
+    }
+
+    private static int queryCount(Connection conn, String sql) {
+        try (PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            if (rs.next()) return rs.getInt(1);
+        } catch (SQLException ignored) {}
+        return 0;
+    }
+
+    public static List<RoomSummary> loadAllRoomsWithStats() {
+        List<RoomSummary> rooms = new ArrayList<>();
+        String sql = """
+                SELECT r.room_key, r.name, r.created_by,
+                       COALESCE(DATE_FORMAT(r.created_at, '%d/%m/%Y %H:%i'), '—') AS created_at,
+                       (SELECT COUNT(*) FROM messages m
+                        WHERE m.type = 'room'
+                          AND m.to_user COLLATE utf8mb4_unicode_ci = r.room_key COLLATE utf8mb4_unicode_ci) AS msg_count
+                FROM chat_rooms r
+                ORDER BY r.id ASC
+                """;
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                String rk = rs.getString("room_key");
+                rooms.add(new RoomSummary(
+                        rk,
+                        rs.getString("name"),
+                        rs.getString("created_by"),
+                        rs.getString("created_at"),
+                        getRoomMembers(rk),
+                        rs.getInt("msg_count")
+                ));
+            }
+        } catch (SQLException e) {
+            System.err.println("[MessageStore] Lỗi tải danh sách nhóm admin: " + e.getMessage());
+        }
+        return rooms;
+    }
+
+    public static synchronized boolean renameRoom(String roomKey, String newName) {
+        if (roomKey == null || roomKey.isBlank() || newName == null || newName.isBlank()) return false;
+        String sql = "UPDATE chat_rooms SET name = ? WHERE room_key = ?";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, newName.trim());
+            ps.setString(2, roomKey);
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            System.err.println("[MessageStore] Lỗi đổi tên nhóm: " + e.getMessage());
+        }
+        return false;
+    }
+
+    public static synchronized boolean removeRoomMember(String roomKey, String username) {
+        if (roomKey == null || roomKey.isBlank() || username == null || username.isBlank()) return false;
+        String delMem = "DELETE FROM chat_room_members WHERE room_key = ? AND username = ?";
+        String delPref = "DELETE FROM user_conv_prefs WHERE username = ? AND conv_id = ?";
+        try (Connection conn = DatabaseConnection.getConnection()) {
+            int affected;
+            try (PreparedStatement ps = conn.prepareStatement(delMem)) {
+                ps.setString(1, roomKey);
+                ps.setString(2, username);
+                affected = ps.executeUpdate();
+            }
+            if (affected > 0) {
+                try (PreparedStatement ps = conn.prepareStatement(delPref)) {
+                    ps.setString(1, username);
+                    ps.setString(2, roomKey);
+                    ps.executeUpdate();
+                }
+            }
+            return affected > 0;
+        } catch (SQLException e) {
+            System.err.println("[MessageStore] Lỗi xóa thành viên khỏi nhóm: " + e.getMessage());
+        }
+        return false;
+    }
+
+    public static synchronized List<String> dissolveRoom(String roomKey) {
+        if (roomKey == null || roomKey.isBlank()) return List.of();
+        List<String> previousMembers = getRoomMembers(roomKey);
+        try (Connection conn = DatabaseConnection.getConnection()) {
+            try (PreparedStatement ps = conn.prepareStatement("DELETE FROM chat_room_members WHERE room_key = ?")) {
+                ps.setString(1, roomKey);
+                ps.executeUpdate();
+            }
+            try (PreparedStatement ps = conn.prepareStatement("DELETE FROM user_conv_prefs WHERE conv_id = ?")) {
+                ps.setString(1, roomKey);
+                ps.executeUpdate();
+            }
+            try (PreparedStatement ps = conn.prepareStatement("DELETE FROM messages WHERE type = 'room' AND to_user = ?")) {
+                ps.setString(1, roomKey);
+                ps.executeUpdate();
+            }
+            try (PreparedStatement ps = conn.prepareStatement("DELETE FROM chat_rooms WHERE room_key = ?")) {
+                ps.setString(1, roomKey);
+                ps.executeUpdate();
+            }
+        } catch (SQLException e) {
+            System.err.println("[MessageStore] Lỗi giải tán nhóm: " + e.getMessage());
+        }
+        return previousMembers;
+    }
+
+    public static List<Message> searchMessagesAdmin(String keyword, String typeFilter, String senderFilter, int limit) {
+        int safeLimit = Math.max(1, Math.min(500, limit));
+        StringBuilder sb = new StringBuilder("""
+                SELECT id, type, from_user, from_display, to_user,
+                       CASE WHEN content LIKE '[FILE_DATA]:%'
+                            THEN CONCAT('[Tệp] ', SUBSTRING_INDEX(SUBSTRING(content, 13), ':', 1))
+                            ELSE LEFT(content, 300)
+                       END AS content,
+                       DATE_FORMAT(sent_at, '%H:%i %d/%m/%Y') AS sent_at,
+                       is_recalled, reply_to_id, reply_sender, reply_preview, delivery_status
+                FROM messages
+                WHERE 1=1
+                """);
+        List<Object> params = new ArrayList<>();
+        if (typeFilter != null && ("group".equals(typeFilter) || "private".equals(typeFilter) || "room".equals(typeFilter))) {
+            sb.append(" AND type = ?");
+            params.add(typeFilter);
+        }
+        if (senderFilter != null && !senderFilter.isBlank()) {
+            sb.append(" AND (from_user LIKE ? OR from_display LIKE ?)");
+            String p = "%" + senderFilter.trim() + "%";
+            params.add(p);
+            params.add(p);
+        }
+        if (keyword != null && !keyword.isBlank()) {
+            sb.append(" AND (CASE WHEN content LIKE '[FILE_DATA]:%' THEN SUBSTRING_INDEX(SUBSTRING(content, 13), ':', 1) ELSE content END LIKE ?)");
+            params.add("%" + keyword.trim() + "%");
+        }
+        sb.append(" ORDER BY id DESC LIMIT ?");
+        params.add(safeLimit);
+
+        List<Message> result = new ArrayList<>();
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sb.toString())) {
+            for (int i = 0; i < params.size(); i++) {
+                Object val = params.get(i);
+                if (val instanceof Integer n) ps.setInt(i + 1, n);
+                else ps.setString(i + 1, String.valueOf(val));
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    result.add(mapMessageRow(rs, ""));
+                }
+            }
+        } catch (SQLException e) {
+            System.err.println("[MessageStore] Lỗi tra cứu tin nhắn admin: " + e.getMessage());
+        }
+        return result;
+    }
+
+    public static synchronized boolean adminRecallMessage(long messageId) {
+        String sql = "UPDATE messages SET is_recalled = 1, content = '[RECALLED]' WHERE id = ?";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, messageId);
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            System.err.println("[MessageStore] Lỗi thu hồi tin nhắn admin: " + e.getMessage());
+        }
+        return false;
+    }
+
+    public static synchronized boolean adminHardDeleteMessage(long messageId) {
+        try (Connection conn = DatabaseConnection.getConnection()) {
+            try (PreparedStatement ps = conn.prepareStatement("DELETE FROM message_reactions WHERE message_id = ?")) {
+                ps.setLong(1, messageId);
+                ps.executeUpdate();
+            }
+            try (PreparedStatement ps = conn.prepareStatement("DELETE FROM message_deletions WHERE message_id = ?")) {
+                ps.setLong(1, messageId);
+                ps.executeUpdate();
+            }
+            try (PreparedStatement ps = conn.prepareStatement("DELETE FROM messages WHERE id = ?")) {
+                ps.setLong(1, messageId);
+                return ps.executeUpdate() > 0;
+            }
+        } catch (SQLException e) {
+            System.err.println("[MessageStore] Lỗi xóa vĩnh viễn tin nhắn: " + e.getMessage());
+        }
+        return false;
     }
 
     private static Message mapMessageRow(ResultSet rs, String reactions) throws SQLException {

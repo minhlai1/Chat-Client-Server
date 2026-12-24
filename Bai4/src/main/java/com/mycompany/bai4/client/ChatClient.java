@@ -915,6 +915,49 @@ public class ChatClient {
             String msg = line.substring(7);
             SwingUtilities.invokeLater(() -> window.appendSystem(ChatUI.GROUP_ID, msg));
 
+        } else if (line.startsWith("ADMIN_KICK:")) {
+            String reason = b64Dec(line.substring(11));
+            if (reason.isBlank()) reason = "Bạn đã bị ngắt kết nối bởi quản trị viên.";
+            final String finalReason = reason;
+            intentionalLogout = true;
+            cleanupCallResources(CallState.ENDED);
+            String prevUser = username != null ? username : "";
+            ChatUI oldWindow = window;
+            window = null;
+            username = null;
+            displayName = null;
+            closeSocket();
+            SwingUtilities.invokeLater(() -> {
+                JOptionPane.showMessageDialog(oldWindow, finalReason, "Thông báo từ máy chủ", JOptionPane.WARNING_MESSAGE);
+                if (oldWindow != null) oldWindow.dispose();
+                intentionalLogout = false;
+                showLogin(lastServerHost, lastServerPort, prevUser);
+            });
+
+        } else if (line.startsWith("ADMIN_NOTICE:")) {
+            String[] p = line.split(":", 3);
+            if (p.length == 3) {
+                String convKey = p[1];
+                String msg = b64Dec(p[2]);
+                if (!msg.isBlank() && window != null) {
+                    if ("POPUP".equals(convKey)) {
+                        SwingUtilities.invokeLater(() -> {
+                            window.appendSystem(ChatUI.GROUP_ID, "[Quản trị viên] " + msg);
+                            JOptionPane.showMessageDialog(window, msg, "Thông báo từ Quản trị viên", JOptionPane.INFORMATION_MESSAGE);
+                        });
+                    } else {
+                        String convId = "GROUP".equals(convKey) ? ChatUI.GROUP_ID : convKey;
+                        SwingUtilities.invokeLater(() -> window.appendSystem(convId, "[Thông báo hệ thống] " + msg));
+                    }
+                }
+            }
+
+        } else if (line.startsWith("AVATAR_CLEARED:")) {
+            String targetUser = line.substring(15).trim();
+            if (!targetUser.isEmpty() && window != null) {
+                SwingUtilities.invokeLater(() -> window.clearUserAvatar(targetUser));
+            }
+
         } else if (line.startsWith("LAST_PM_PREVIEW:")) {
             String[] p = line.split(":", 6);
             if (p.length == 6) {

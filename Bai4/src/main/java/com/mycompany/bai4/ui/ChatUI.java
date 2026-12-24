@@ -2418,6 +2418,20 @@ public class ChatUI extends JFrame {
         if (chatScroll != null) chatScroll.repaint();
     }
 
+    public void clearUserAvatar(String username) {
+        if (username == null || username.isBlank()) return;
+        CUSTOM_AVATARS.remove(username);
+        if (username.equals(selfUsername) && selfAvatarLabel != null) {
+            selfAvatarLabel.repaint();
+        }
+        if (username.equals(activeConversation)) {
+            if (headerAvatar != null) headerAvatar.repaint();
+            if (infoAvatar != null) infoAvatar.repaint();
+        }
+        if (convList != null) convList.repaint();
+        if (chatScroll != null) chatScroll.repaint();
+    }
+
     public void applyConvPrefs(List<String[]> prefs) {
         pinnedConvs.clear();
         mutedConvs.clear();
