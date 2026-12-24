@@ -47,6 +47,7 @@ public class ChatUI extends JFrame {
 
     private final Map<String, MessageFeedPanel> conversationFeeds   = new LinkedHashMap<>();
     private final Map<String, String>           lastSenderPerConv   = new HashMap<>();
+    private final Map<String, JComponent>       lastMessageCompPerConv = new HashMap<>();
     private final Map<String, Integer>          unreadCounts        = new HashMap<>();
     private final Map<String, String>           lastDatePerConv     = new HashMap<>();
     private final Map<String, String>           lastMsgPreview      = new HashMap<>();
@@ -1663,17 +1664,71 @@ public class ChatUI extends JFrame {
             client.sendReplyMessage(activeConversation, rId, rSender, rPreview, text);
             clearReply();
         } else {
-            appendMessage(activeConversation, selfDisplayName, text, true, now, -1L, "",
-                    false, -1L, null, null, "sent");
-            if (GROUP_ID.equals(activeConversation)) {
-                client.sendMessage(text);
-            } else if (isRoomId(activeConversation)) {
-                client.sendRoomMessage(activeConversation, text);
-            } else {
-                client.sendPrivateMessage(activeConversation, text);
-            }
+            sendTextToConversation(activeConversation, text, now);
         }
         inputField.setRawTextWithEmojis("");
+    }
+
+    private void sendTextToConversation(String convId, String text, String timeLabel) {
+        appendMessage(convId, selfDisplayName, text, true, timeLabel, -1L, "",
+                false, -1L, null, null, "sent");
+        if (GROUP_ID.equals(convId)) {
+            client.sendMessage(text);
+        } else if (isRoomId(convId)) {
+            client.sendRoomMessage(convId, text);
+        } else {
+            client.sendPrivateMessage(convId, text);
+        }
+    }
+
+    private void openForwardDialog(String textContent, File fileToForward, String fileName) {
+        boolean isFile = fileName != null && !fileName.isBlank();
+        if (isFile && (fileToForward == null || !fileToForward.exists())) {
+            JOptionPane.showMessageDialog(this,
+                    "Tệp này chưa được tải hoặc không còn tồn tại trên máy để chuyển tiếp.",
+                    "Không thể chuyển tiếp", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        List<ForwardMessageDialog.TargetConversation> candidates = new ArrayList<>();
+        Set<String> seenIds = new LinkedHashSet<>();
+        candidates.add(new ForwardMessageDialog.TargetConversation(GROUP_ID, GROUP_LABEL, true));
+        seenIds.add(GROUP_ID);
+
+        for (RoomInfo room : customRooms.values()) {
+            if (seenIds.add(room.roomKey())) {
+                candidates.add(new ForwardMessageDialog.TargetConversation(room.roomKey(), room.name(), true));
+            }
+        }
+        List<String[]> userSource = !allRegisteredUsers.isEmpty() ? allRegisteredUsers : cachedUsers;
+        for (String[] u : userSource) {
+            if (u.length >= 2 && !u[1].equals(selfUsername) && seenIds.add(u[1])) {
+                candidates.add(new ForwardMessageDialog.TargetConversation(u[1], u[0], false));
+            }
+        }
+        for (String[] u : cachedUsers) {
+            if (u.length >= 2 && !u[1].equals(selfUsername) && seenIds.add(u[1])) {
+                candidates.add(new ForwardMessageDialog.TargetConversation(u[1], u[0], false));
+            }
+        }
+
+        String previewTitle = isFile ? "Chuyển tiếp tệp tin" : "Chuyển tiếp tin nhắn";
+        String previewBody = isFile ? ChatBubble.formatFilePreviewLabel(fileName)
+                : ChatBubble.formatPreviewContent(textContent);
+
+        List<ForwardMessageDialog.TargetConversation> selected =
+                ForwardMessageDialog.showAndGet(this, previewTitle, previewBody, candidates);
+        if (selected == null || selected.isEmpty()) return;
+
+        String now = java.time.LocalTime.now()
+                .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
+        for (ForwardMessageDialog.TargetConversation target : selected) {
+            if (isFile) {
+                String to = GROUP_ID.equals(target.convId()) ? "ALL" : target.convId();
+                client.sendFile(fileToForward, to);
+            } else if (textContent != null && !textContent.isEmpty()) {
+                sendTextToConversation(target.convId(), textContent, now);
+            }
+        }
     }
 
     private void sendImageOnly() {
@@ -1986,7 +2041,8 @@ public class ChatUI extends JFrame {
                 () -> startReply(ref[0].getMessageId(), senderLabel, safeReplyPrev),
                 () -> client.recallMessage(ref[0].getMessageId()),
                 () -> client.deleteMessageForMe(ref[0].getMessageId()),
-                this::scrollToMessage
+                this::scrollToMessage,
+                () -> openForwardDialog(text, null, null)
         );
         ref[0] = bubble;
         appendBlock(convId, from, bubble, isSelf, messageId, recalled ? "" : text);
@@ -1994,6 +2050,7 @@ public class ChatUI extends JFrame {
 
     public void appendSystem(String convId, String msg) {
         lastSenderPerConv.remove(convId);
+        lastMessageCompPerConv.remove(convId);
         appendPillDivider(convId, msg);
     }
 
@@ -2051,7 +2108,8 @@ public class ChatUI extends JFrame {
                 recalled,
                 () -> startReply(ref[0].getMessageId(), senderLabel, ChatBubble.formatFilePreviewLabel(name)),
                 () -> client.recallMessage(ref[0].getMessageId()),
-                () -> client.deleteMessageForMe(ref[0].getMessageId())
+                () -> client.deleteMessageForMe(ref[0].getMessageId()),
+                () -> openForwardDialog(null, file, name)
         );
         ref[0] = fileCard;
         appendBlock(convId, sender, fileCard, isSelf, messageId, recalled ? "" : name);
@@ -2130,7 +2188,7 @@ public class ChatUI extends JFrame {
 
     public void onMessageDeletedForMe(String convId, long messageId) {
         JPanel row = messageRowMap.remove(messageId);
-        messageComponentMap.remove(messageId);
+        JComponent removedComp = messageComponentMap.remove(messageId);
         List<Long> selfIds = selfMessageIdsByConv.get(convId);
         if (selfIds != null) selfIds.remove(messageId);
         List<SearchableEntry> entries = searchableMessages.get(convId);
@@ -2140,14 +2198,53 @@ public class ChatUI extends JFrame {
             Container parent = row.getParent();
             if (parent != null) {
                 parent.remove(row);
+                if (removedComp != null && removedComp == lastMessageCompPerConv.get(convId)) {
+                    JComponent newLastComp = null;
+                    for (int i = parent.getComponentCount() - 1; i >= 0; i--) {
+                        if (parent.getComponent(i) instanceof JComponent jc) {
+                            Object mc = jc.getClientProperty("messageComp");
+                            if (mc instanceof JComponent comp) {
+                                newLastComp = comp;
+                            }
+                            break;
+                        }
+                    }
+                    if (newLastComp != null) {
+                        lastMessageCompPerConv.put(convId, newLastComp);
+                        Object sk = newLastComp.getClientProperty("senderKey");
+                        if (sk instanceof String sKey) {
+                            lastSenderPerConv.put(convId, sKey);
+                            if ("__SELF__".equals(sKey)) {
+                                setComponentDeliveryVisible(newLastComp, true);
+                                relayoutComponentRow(newLastComp);
+                            }
+                        }
+                    } else {
+                        lastMessageCompPerConv.remove(convId);
+                        lastSenderPerConv.remove(convId);
+                    }
+                }
                 parent.revalidate();
                 parent.repaint();
             }
         }
     }
 
+    private static void setComponentDeliveryVisible(JComponent comp, boolean show) {
+        if (comp instanceof ChatBubble cb) cb.setShowDeliveryStatus(show);
+        else if (comp instanceof ChatFile cf) cf.setShowDeliveryStatus(show);
+    }
+
+    private void relayoutComponentRow(JComponent comp) {
+        if (comp == null) return;
+        relayoutRowPanel((JPanel) comp.getClientProperty("messageRow"));
+    }
+
     private void relayoutMessageRow(long messageId) {
-        JPanel messageRow = messageRowMap.get(messageId);
+        relayoutRowPanel(messageRowMap.get(messageId));
+    }
+
+    private void relayoutRowPanel(JPanel messageRow) {
         if (messageRow != null) {
             messageRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE));
             messageRow.invalidate();
@@ -2334,6 +2431,7 @@ public class ChatUI extends JFrame {
 
     private void appendDateDivider(String convId, String label) {
         lastSenderPerConv.remove(convId);
+        lastMessageCompPerConv.remove(convId);
         appendPillDivider(convId, label);
     }
 
@@ -2385,11 +2483,19 @@ public class ChatUI extends JFrame {
 
         String senderKey = isSelf ? "__SELF__" : sender;
         boolean sameAsPrevious = senderKey.equals(lastSenderPerConv.get(convId));
+        if (sameAsPrevious && isSelf) {
+            JComponent prevComp = lastMessageCompPerConv.get(convId);
+            if (prevComp != null) {
+                setComponentDeliveryVisible(prevComp, false);
+                relayoutComponentRow(prevComp);
+            }
+        }
         lastSenderPerConv.put(convId, senderKey);
+        lastMessageCompPerConv.put(convId, content);
 
         JPanel messageRow = new JPanel(new BorderLayout());
         messageRow.setOpaque(false);
-        messageRow.setBorder(new EmptyBorder(sameAsPrevious ? 1 : 6, 0, 1, 0));
+        messageRow.setBorder(new EmptyBorder(sameAsPrevious ? 0 : 8, 0, 0, 0));
 
         if (isSelf) {
             JPanel rightWrapper = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
@@ -2402,7 +2508,7 @@ public class ChatUI extends JFrame {
 
             JPanel avatarSlot = new JPanel(new BorderLayout());
             avatarSlot.setOpaque(false);
-            avatarSlot.setPreferredSize(new Dimension(36, 36));
+            avatarSlot.setPreferredSize(new Dimension(36, sameAsPrevious ? 1 : 36));
             if (!sameAsPrevious) {
                 String senderUsername = (GROUP_ID.equals(convId) || isRoomId(convId))
                         ? displayToUsername.get(sender) : convId;
@@ -2425,8 +2531,10 @@ public class ChatUI extends JFrame {
             messageRow.add(leftWrapper,  BorderLayout.WEST);
         }
 
+        messageRow.putClientProperty("messageComp", content);
         content.putClientProperty("messageRow", messageRow);
         content.putClientProperty("searchText", searchText);
+        content.putClientProperty("senderKey", senderKey);
         if (messageId > 0) {
             messageComponentMap.put(messageId, content);
             messageRowMap.put(messageId, messageRow);

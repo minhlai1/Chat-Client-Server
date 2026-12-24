@@ -48,6 +48,7 @@ public class MessageReactionBar {
     private boolean pointerInsideTarget = false;
     private boolean pointerInsidePopup  = false;
     private boolean extendedPickerOpen  = false;
+    private Runnable onPopupClosed;
 
     private final Map<String, ReactionEntry> currentReactions = new LinkedHashMap<>();
 
@@ -88,6 +89,14 @@ public class MessageReactionBar {
 
     public JPanel getPillsWrapper() {
         return pillsWrapper;
+    }
+
+    public void setOnPopupClosed(Runnable onPopupClosed) {
+        this.onPopupClosed = onPopupClosed;
+    }
+
+    public boolean isPopupOpen() {
+        return (hoverBarWindow != null && hoverBarWindow.isVisible()) || extendedPickerOpen;
     }
 
     private void initTimers() {
@@ -143,7 +152,7 @@ public class MessageReactionBar {
                 super.paintComponent(g);
             }
         };
-        badge.setPreferredSize(new Dimension(24, 22));
+        badge.setPreferredSize(new Dimension(22, 22));
         badge.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         badge.setToolTipText("Bày tỏ cảm xúc");
 
@@ -217,6 +226,9 @@ public class MessageReactionBar {
     private void hideQuickReactionPopup() {
         if (hoverBarWindow != null && hoverBarWindow.isVisible()) {
             hoverBarWindow.setVisible(false);
+        }
+        if (!extendedPickerOpen && onPopupClosed != null) {
+            onPopupClosed.run();
         }
     }
 
@@ -391,14 +403,17 @@ public class MessageReactionBar {
             }
             extendedPickerOpen = false;
             fireToggleReaction(selectedEmoji);
+            if (onPopupClosed != null) onPopupClosed.run();
         });
         holder[0].addPopupMenuListener(new javax.swing.event.PopupMenuListener() {
             @Override public void popupMenuWillBecomeVisible(javax.swing.event.PopupMenuEvent e) {}
             @Override public void popupMenuWillBecomeInvisible(javax.swing.event.PopupMenuEvent e) {
                 extendedPickerOpen = false;
+                if (onPopupClosed != null) onPopupClosed.run();
             }
             @Override public void popupMenuCanceled(javax.swing.event.PopupMenuEvent e) {
                 extendedPickerOpen = false;
+                if (onPopupClosed != null) onPopupClosed.run();
             }
         });
 

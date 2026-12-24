@@ -6,6 +6,8 @@ import javax.imageio.ImageIO;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.border.LineBorder;
+import javax.swing.event.PopupMenuEvent;
+import javax.swing.event.PopupMenuListener;
 import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -18,20 +20,23 @@ import java.util.function.BiConsumer;
 public class ChatFile extends JPanel {
 
     private static final int ARC = 12;
-    private static final int MAX_IMG_WIDTH  = 380;
+    private static final int MAX_IMG_WIDTH  = 340;
     private static final int MAX_IMG_HEIGHT = 300;
     private final boolean isSelf;
     private final String fileName;
     private final String timeLabel;
     private final MessageReactionBar reactionBar;
+    private final MessageHoverActions hoverActions;
     private boolean recalled;
     private String deliveryStatus;
+    private boolean showDeliveryStatus = true;
     private boolean searchMatched = false;
     private boolean searchActive  = false;
     private JPanel statusRow;
     private JLabel statusLbl;
     private JComponent highlightTarget;
     private final Runnable onReplyAction;
+    private final Runnable onForwardAction;
     private final Runnable onRecallAction;
     private final Runnable onDeleteForMeAction;
 
@@ -54,7 +59,7 @@ public class ChatFile extends JPanel {
                     BiConsumer<Long, String> onReactionToggle,
                     String initialReactions) {
         this(name, size, file, isSelf, timeLabel, messageId, selfUsername, onReactionToggle,
-                initialReactions, "", false, null, null, null);
+                initialReactions, "", false, null, null, null, null);
     }
 
     public ChatFile(String name,
@@ -71,12 +76,33 @@ public class ChatFile extends JPanel {
                     Runnable onReplyAction,
                     Runnable onRecallAction,
                     Runnable onDeleteForMeAction) {
+        this(name, size, file, isSelf, timeLabel, messageId, selfUsername, onReactionToggle,
+                initialReactions, deliveryStatus, recalled,
+                onReplyAction, onRecallAction, onDeleteForMeAction, null);
+    }
+
+    public ChatFile(String name,
+                    long size,
+                    File file,
+                    boolean isSelf,
+                    String timeLabel,
+                    long messageId,
+                    String selfUsername,
+                    BiConsumer<Long, String> onReactionToggle,
+                    String initialReactions,
+                    String deliveryStatus,
+                    boolean recalled,
+                    Runnable onReplyAction,
+                    Runnable onRecallAction,
+                    Runnable onDeleteForMeAction,
+                    Runnable onForwardAction) {
         this.isSelf = isSelf;
         this.fileName = name == null ? "" : name;
         this.timeLabel = timeLabel == null ? "" : timeLabel;
         this.recalled = recalled;
         this.deliveryStatus = deliveryStatus == null ? "" : deliveryStatus;
         this.onReplyAction = onReplyAction;
+        this.onForwardAction = onForwardAction;
         this.onRecallAction = onRecallAction;
         this.onDeleteForMeAction = onDeleteForMeAction;
 
@@ -84,6 +110,13 @@ public class ChatFile extends JPanel {
         setLayout(new BorderLayout(0, 0));
 
         this.reactionBar = new MessageReactionBar(messageId, isSelf, selfUsername, onReactionToggle);
+        this.hoverActions = new MessageHoverActions(
+                isSelf,
+                this.reactionBar,
+                onReplyAction,
+                onForwardAction,
+                invoker -> showMoreMenu(invoker, 0, invoker.getHeight())
+        );
 
         if (recalled) {
             buildRecalledCard();
@@ -148,17 +181,30 @@ public class ChatFile extends JPanel {
         if (statusLbl == null) return;
         boolean show = isSelf && !recalled && !deliveryStatus.isEmpty();
         if (show) {
-            statusLbl.setText(formatStatusText(deliveryStatus));
-            if (statusRow != null) statusRow.setVisible(!statusLbl.getText().isEmpty());
+            String txt = formatStatusText(deliveryStatus);
+            statusLbl.setText(txt);
+            boolean visible = showDeliveryStatus && !txt.isEmpty();
+            statusLbl.setVisible(visible);
+            if (statusRow != null) statusRow.setVisible(visible);
         } else {
             statusLbl.setText("");
+            statusLbl.setVisible(false);
             if (statusRow != null) statusRow.setVisible(false);
         }
+    }
+
+    public void setShowDeliveryStatus(boolean show) {
+        if (this.showDeliveryStatus == show) return;
+        this.showDeliveryStatus = show;
+        refreshStatusPill();
+        revalidate();
+        repaint();
     }
 
     public void markRecalled() {
         if (recalled) return;
         recalled = true;
+        hoverActions.setRecalled(true);
         reactionBar.updateReactionsFromSummary("");
         buildRecalledCard();
         revalidate();
@@ -181,12 +227,36 @@ public class ChatFile extends JPanel {
         };
     }
 
+    private JPanel wrapWithSideActions(JComponent bubbleComp) {
+        JPanel row = new JPanel();
+        row.setOpaque(false);
+        row.setLayout(new BoxLayout(row, BoxLayout.X_AXIS));
+        JPanel sidePanel = hoverActions.getSidePanel();
+        sidePanel.setAlignmentY(Component.CENTER_ALIGNMENT);
+        bubbleComp.setAlignmentY(Component.CENTER_ALIGNMENT);
+        if (isSelf) {
+            row.add(sidePanel);
+            row.add(Box.createHorizontalStrut(6));
+            row.add(bubbleComp);
+        } else {
+            row.add(bubbleComp);
+            row.add(Box.createHorizontalStrut(6));
+            row.add(sidePanel);
+        }
+        JPanel alignWrap = new JPanel(new FlowLayout(isSelf ? FlowLayout.RIGHT : FlowLayout.LEFT, 0, 0));
+        alignWrap.setOpaque(false);
+        alignWrap.add(row);
+        hoverActions.registerHoverTargets(row);
+        return alignWrap;
+    }
+
     private void buildRecalledCard() {
         removeAll();
         statusRow = null;
         statusLbl = null;
         highlightTarget = null;
-        setBorder(new EmptyBorder(1, 2, 4, 6));
+        hoverActions.setRecalled(true);
+        setBorder(new EmptyBorder(0, 2, 0, 4));
 
         JPanel recalledBody = new JPanel(new BorderLayout(0, 4)) {
             @Override protected void paintComponent(Graphics g) {
@@ -201,7 +271,7 @@ public class ChatFile extends JPanel {
             }
         };
         recalledBody.setOpaque(false);
-        recalledBody.setBorder(new EmptyBorder(10, 14, 8, 20));
+        recalledBody.setBorder(new EmptyBorder(8, 12, 7, 16));
         JLabel lbl = new JLabel("Tin nhắn đã được thu hồi");
         lbl.setFont(new Font(Font.SANS_SERIF, Font.ITALIC, 13));
         lbl.setForeground(ChatColor.TEXT_SUB);
@@ -215,45 +285,8 @@ public class ChatFile extends JPanel {
         }
         attachRightClickMenu(recalledBody);
         attachRightClickMenu(lbl);
-        add(recalledBody, BorderLayout.CENTER);
-    }
-
-    private JLabel buildActionMenuBadge() {
-        final boolean[] hovered = {false};
-        JLabel btn = new JLabel("⋯", SwingConstants.CENTER) {
-            @Override protected void paintComponent(Graphics g) {
-                Graphics2D g2 = (Graphics2D) g.create();
-                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setColor(hovered[0] ? new Color(0xF0F7FF) : Color.WHITE);
-                g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, getHeight(), getHeight());
-                g2.setColor(hovered[0] ? ChatColor.ACCENT : new Color(0xD0D7DE));
-                g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, getHeight(), getHeight());
-                g2.dispose();
-                super.paintComponent(g);
-            }
-        };
-        btn.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 11));
-        btn.setForeground(new Color(0x64748B));
-        btn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        btn.setToolTipText("Tùy chọn tin nhắn");
-        btn.addMouseListener(new MouseAdapter() {
-            @Override public void mouseEntered(MouseEvent e) {
-                hovered[0] = true;
-                btn.setForeground(ChatColor.ACCENT);
-                btn.repaint();
-            }
-            @Override public void mouseExited(MouseEvent e) {
-                hovered[0] = false;
-                btn.setForeground(new Color(0x64748B));
-                btn.repaint();
-            }
-            @Override public void mousePressed(MouseEvent e) {
-                if (SwingUtilities.isLeftMouseButton(e)) {
-                    showContextMenu(btn, 0, btn.getHeight());
-                }
-            }
-        });
-        return btn;
+        hoverActions.registerHoverTargets(recalledBody, lbl);
+        add(wrapWithSideActions(recalledBody), BorderLayout.CENTER);
     }
 
     private void attachRightClickMenu(Component comp) {
@@ -271,27 +304,56 @@ public class ChatFile extends JPanel {
         });
     }
 
+    private void showMoreMenu(Component invoker, int x, int y) {
+        JPopupMenu menu = buildPopupMenu(false);
+        if (menu.getComponentCount() > 0) {
+            menu.show(invoker, x, y);
+        }
+    }
+
     private void showContextMenu(Component invoker, int x, int y) {
-        if (getMessageId() <= 0) return;
+        JPopupMenu menu = buildPopupMenu(true);
+        if (menu.getComponentCount() > 0) {
+            menu.show(invoker, x, y);
+        }
+    }
+
+    private JPopupMenu buildPopupMenu(boolean includeQuickActions) {
         JPopupMenu menu = new JPopupMenu();
-        if (!recalled && onReplyAction != null) {
+        menu.addPopupMenuListener(new PopupMenuListener() {
+            @Override public void popupMenuWillBecomeVisible(PopupMenuEvent e) {
+                hoverActions.setContextMenuOpen(true);
+            }
+            @Override public void popupMenuWillBecomeInvisible(PopupMenuEvent e) {
+                hoverActions.setContextMenuOpen(false);
+            }
+            @Override public void popupMenuCanceled(PopupMenuEvent e) {
+                hoverActions.setContextMenuOpen(false);
+            }
+        });
+
+        boolean hasId = getMessageId() > 0;
+        if (includeQuickActions && hasId && !recalled && onReplyAction != null) {
             JMenuItem replyItem = new JMenuItem("Trả lời");
             replyItem.addActionListener(e -> onReplyAction.run());
             menu.add(replyItem);
         }
-        if (isSelf && !recalled && onRecallAction != null) {
+        if (includeQuickActions && !recalled && onForwardAction != null) {
+            JMenuItem forwardItem = new JMenuItem("Chuyển tiếp");
+            forwardItem.addActionListener(e -> onForwardAction.run());
+            menu.add(forwardItem);
+        }
+        if (hasId && isSelf && !recalled && onRecallAction != null) {
             JMenuItem recallItem = new JMenuItem("Thu hồi");
             recallItem.addActionListener(e -> onRecallAction.run());
             menu.add(recallItem);
         }
-        if (onDeleteForMeAction != null) {
+        if (hasId && onDeleteForMeAction != null) {
             JMenuItem delItem = new JMenuItem("Xoá ở phía tôi");
             delItem.addActionListener(e -> onDeleteForMeAction.run());
             menu.add(delItem);
         }
-        if (menu.getComponentCount() > 0) {
-            menu.show(invoker, x, y);
-        }
+        return menu;
     }
 
     public void updateReactions(String reactionSummary) {
@@ -310,7 +372,7 @@ public class ChatFile extends JPanel {
 
     // ── Chế độ 1: Hiển thị Hình ảnh trực tiếp kèm Message Reactions ───────────
     private void buildImagePreview(String name, File file, boolean isSelf, String timeLabel) {
-        setBorder(new EmptyBorder(2, 2, 4, 6));
+        setBorder(new EmptyBorder(0, 2, 0, 4));
         try {
             BufferedImage orig = ImageIO.read(file);
             if (orig == null) {
@@ -363,20 +425,17 @@ public class ChatFile extends JPanel {
             highlightTarget = imgCanvas;
 
             JLabel triggerBtn = reactionBar.getTriggerButton();
-            JLabel actionMenuBtn = buildActionMenuBadge();
 
             JLayeredPane layered = new JLayeredPane();
             imgCanvas.setBounds(0, 0, dw, dh);
-            triggerBtn.setBounds(dw - 28, dh - 13, 24, 22);
-            actionMenuBtn.setBounds(dw - 54, dh - 13, 22, 22);
-            layered.setPreferredSize(new Dimension(dw + 4, dh + 10));
+            triggerBtn.setBounds(dw - 22, dh - 18, 22, 22);
+            layered.setPreferredSize(new Dimension(dw + 4, dh + 4));
             layered.add(imgCanvas, JLayeredPane.DEFAULT_LAYER);
             layered.add(triggerBtn, JLayeredPane.PALETTE_LAYER);
-            layered.add(actionMenuBtn, JLayeredPane.PALETTE_LAYER);
 
-            reactionBar.attachHoverTargets(this, layered, imgCanvas);
+            hoverActions.registerHoverTargets(layered, imgCanvas);
 
-            add(layered, BorderLayout.CENTER);
+            add(wrapWithSideActions(layered), BorderLayout.CENTER);
 
             JPanel bottomStack = new JPanel();
             bottomStack.setOpaque(false);
@@ -510,9 +569,9 @@ public class ChatFile extends JPanel {
 
     // ── Chế độ 2: Thẻ File đính kèm (DOCX, PDF, ZIP, XLSX...) ─────────────────
     private void buildStandardFileCard(String name, long size, File file, boolean isSelf, String timeLabel) {
-        setBorder(new EmptyBorder(2, 2, 4, 6));
+        setBorder(new EmptyBorder(0, 2, 0, 4));
 
-        JPanel cardBody = new JPanel(new BorderLayout(12, 6)) {
+        JPanel cardBody = new JPanel(new BorderLayout(10, 6)) {
             @Override
             protected void paintComponent(Graphics g) {
                 Graphics2D g2 = (Graphics2D) g.create();
@@ -534,8 +593,8 @@ public class ChatFile extends JPanel {
         };
         highlightTarget = cardBody;
         cardBody.setOpaque(false);
-        cardBody.setBorder(new EmptyBorder(12, 14, 10, 14));
-        cardBody.setPreferredSize(new Dimension(345, 84));
+        cardBody.setBorder(new EmptyBorder(12, 12, 10, 12));
+        cardBody.setPreferredSize(new Dimension(330, 84));
 
         JComponent fileBadge = buildFileTypeBadge(name);
 
@@ -621,22 +680,19 @@ public class ChatFile extends JPanel {
         cardBody.add(actionBtns, BorderLayout.EAST);
 
         JLabel triggerBtn = reactionBar.getTriggerButton();
-        JLabel actionMenuBtn = buildActionMenuBadge();
 
         JLayeredPane layered = new JLayeredPane();
-        int w = 345, h = 84;
+        int w = 330, h = 84;
         cardBody.setBounds(0, 0, w, h);
-        triggerBtn.setBounds(w - 28, h - 12, 24, 22);
-        actionMenuBtn.setBounds(w - 54, h - 12, 22, 22);
+        triggerBtn.setBounds(w - 22, h - 18, 22, 22);
 
-        layered.setPreferredSize(new Dimension(w + 4, h + 10));
+        layered.setPreferredSize(new Dimension(w + 4, h + 4));
         layered.add(cardBody, JLayeredPane.DEFAULT_LAYER);
         layered.add(triggerBtn, JLayeredPane.PALETTE_LAYER);
-        layered.add(actionMenuBtn, JLayeredPane.PALETTE_LAYER);
 
-        reactionBar.attachHoverTargets(this, layered, cardBody, fileBadge, infoPanel);
+        hoverActions.registerHoverTargets(layered, cardBody, fileBadge, infoPanel, folderBtn, openBtn);
 
-        add(layered, BorderLayout.CENTER);
+        add(wrapWithSideActions(layered), BorderLayout.CENTER);
 
         JPanel bottomStack = new JPanel();
         bottomStack.setOpaque(false);
