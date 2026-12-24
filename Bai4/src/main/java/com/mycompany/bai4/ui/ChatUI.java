@@ -1559,7 +1559,21 @@ public class ChatUI extends JFrame {
         } else {
             for (int i = docEntries.size() - 1; i >= Math.max(0, docEntries.size() - 5); i--) {
                 FileEntry fe = docEntries.get(i);
-                JPanel row = new JPanel(new BorderLayout(10, 0));
+                final boolean existsOnDisk = fe.file() != null && fe.file().exists();
+                final boolean[] hovered = {false};
+
+                JPanel row = new JPanel(new BorderLayout(10, 0)) {
+                    @Override protected void paintComponent(Graphics g) {
+                        if (existsOnDisk && hovered[0]) {
+                            Graphics2D g2 = (Graphics2D) g.create();
+                            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                            g2.setColor(new Color(0xF1F5F9));
+                            g2.fillRoundRect(0, 1, getWidth(), getHeight() - 2, 8, 8);
+                            g2.dispose();
+                        }
+                        super.paintComponent(g);
+                    }
+                };
                 row.setOpaque(false);
                 row.setBorder(new EmptyBorder(6, 0, 6, 0));
                 row.setAlignmentX(Component.CENTER_ALIGNMENT);
@@ -1596,6 +1610,33 @@ public class ChatUI extends JFrame {
 
                 row.add(badge, BorderLayout.WEST);
                 row.add(meta,  BorderLayout.CENTER);
+
+                if (existsOnDisk) {
+                    MouseAdapter fileRowListener = new MouseAdapter() {
+                        @Override public void mouseEntered(MouseEvent e) {
+                            hovered[0] = true;
+                            row.repaint();
+                        }
+                        @Override public void mouseExited(MouseEvent e) {
+                            Point p = SwingUtilities.convertPoint(e.getComponent(), e.getPoint(), row);
+                            if (!row.contains(p)) {
+                                hovered[0] = false;
+                                row.repaint();
+                            }
+                        }
+                        @Override public void mouseClicked(MouseEvent e) {
+                            if (SwingUtilities.isLeftMouseButton(e)) {
+                                ChatFile.openWithDesktop(fe.file());
+                            }
+                        }
+                    };
+                    Cursor handCursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR);
+                    for (JComponent target : new JComponent[]{row, badge, meta, fn, sub, sz, dt}) {
+                        target.setCursor(handCursor);
+                        target.addMouseListener(fileRowListener);
+                    }
+                }
+
                 infoFileListPanel.add(row);
             }
         }

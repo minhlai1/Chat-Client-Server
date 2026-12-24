@@ -237,6 +237,31 @@ public class ChatFile extends JPanel {
         viewer.setVisible(true);
     }
 
+    /**
+     * Mở tệp đính kèm bằng ứng dụng mặc định của hệ điều hành.
+     */
+    public static void openWithDesktop(File file) {
+        if (file == null || !file.exists()) {
+            JOptionPane.showMessageDialog(null,
+                    "Tệp không tồn tại trên máy.",
+                    "Không thể mở tệp", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        if (!Desktop.isDesktopSupported() || !Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) {
+            JOptionPane.showMessageDialog(null,
+                    "Hệ thống không hỗ trợ mở tệp trực tiếp.",
+                    "Không thể mở tệp", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        try {
+            Desktop.getDesktop().open(file);
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(null,
+                    "Không mở được tệp:\n" + ex.getMessage(),
+                    "Lỗi mở tệp", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
     // ── Chế độ 2: Thẻ File đính kèm (DOCX, PDF, ZIP, XLSX...) ─────────────────
     private void buildStandardFileCard(String name, long size, File file, boolean isSelf, String timeLabel) {
         setBorder(new EmptyBorder(2, 2, 4, 6));
@@ -309,10 +334,23 @@ public class ChatFile extends JPanel {
                 try { Desktop.getDesktop().open(file.getParentFile()); }
                 catch (IOException ex) { JOptionPane.showMessageDialog(null, "Không mở được thư mục:\n" + ex.getMessage()); }
             });
-            openBtn.addActionListener(e -> {
-                try { Desktop.getDesktop().open(file); }
-                catch (IOException ex) { JOptionPane.showMessageDialog(null, "Không mở được tệp:\n" + ex.getMessage()); }
-            });
+            openBtn.addActionListener(e -> openWithDesktop(file));
+
+            MouseAdapter openCardListener = new MouseAdapter() {
+                @Override
+                public void mouseClicked(MouseEvent e) {
+                    if (SwingUtilities.isLeftMouseButton(e)) {
+                        openWithDesktop(file);
+                    }
+                }
+            };
+            Cursor handCursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR);
+            cardBody.setCursor(handCursor);
+            fileBadge.setCursor(handCursor);
+            infoPanel.setCursor(handCursor);
+            cardBody.addMouseListener(openCardListener);
+            fileBadge.addMouseListener(openCardListener);
+            infoPanel.addMouseListener(openCardListener);
         }
 
         actionBtns.add(folderBtn);
@@ -333,7 +371,7 @@ public class ChatFile extends JPanel {
         layered.add(cardBody, JLayeredPane.DEFAULT_LAYER);
         layered.add(triggerBtn, JLayeredPane.PALETTE_LAYER);
 
-        reactionBar.attachHoverTargets(this, layered, cardBody, infoPanel);
+        reactionBar.attachHoverTargets(this, layered, cardBody, fileBadge, infoPanel);
 
         add(layered, BorderLayout.CENTER);
         add(reactionBar.getPillsWrapper(), BorderLayout.SOUTH);
