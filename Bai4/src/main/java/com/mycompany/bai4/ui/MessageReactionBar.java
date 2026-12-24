@@ -43,7 +43,6 @@ public class MessageReactionBar {
     private final JPanel pillsFlowPanel;
 
     private JWindow hoverBarWindow;
-    private javax.swing.Timer showTimer;
     private javax.swing.Timer hideTimer;
     private boolean pointerInsideTarget = false;
     private boolean pointerInsidePopup  = false;
@@ -91,13 +90,6 @@ public class MessageReactionBar {
     }
 
     private void initTimers() {
-        showTimer = new javax.swing.Timer(220, e -> {
-            if (pointerInsideTarget && !extendedPickerOpen) {
-                showQuickReactionPopup();
-            }
-        });
-        showTimer.setRepeats(false);
-
         hideTimer = new javax.swing.Timer(450, e -> {
             if (isPointerOverHoverWindow()) {
                 return;
@@ -123,28 +115,12 @@ public class MessageReactionBar {
         }
     }
 
+    /**
+     * Giữ tương thích chữ ký với ChatBubble/ChatFile.
+     * Thanh chọn cảm xúc chỉ bật khi di chuột hoặc bấm trực tiếp vào triggerButton.
+     */
     public void attachHoverTargets(Component... components) {
-        MouseAdapter hoverTracker = new MouseAdapter() {
-            @Override
-            public void mouseEntered(MouseEvent e) {
-                pointerInsideTarget = true;
-                triggerButton.setVisible(true);
-                hideTimer.stop();
-                showTimer.restart();
-            }
-
-            @Override
-            public void mouseExited(MouseEvent e) {
-                pointerInsideTarget = false;
-                showTimer.stop();
-                hideTimer.restart();
-            }
-        };
-        for (Component comp : components) {
-            if (comp != null) {
-                comp.addMouseListener(hoverTracker);
-            }
-        }
+        // Không gắn hover lên thân tin nhắn/thẻ file/ảnh để tránh tự bật thanh cảm xúc.
     }
 
     private JLabel buildTriggerBadge() {
