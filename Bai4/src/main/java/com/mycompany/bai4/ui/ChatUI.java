@@ -14,16 +14,23 @@ import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.filechooser.FileSystemView;
 import java.awt.*;
 import java.awt.event.*;
+import java.awt.geom.Ellipse2D;
 import java.awt.geom.GeneralPath;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class ChatUI extends JFrame {
 
@@ -44,16 +51,37 @@ public class ChatUI extends JFrame {
     private final Map<String, String>           lastMsgTime         = new HashMap<>();
     private final Map<String, List<FileEntry>>  sharedFilesMap      = new HashMap<>();
 
-    // Quản lý tham chiếu Message ID để đồng bộ Reaction theo thời gian thực
-    private final Map<Long, JComponent>         messageComponentMap = new HashMap<>();
-    private final Map<Long, JPanel>             messageRowMap       = new HashMap<>();
+    // Quản lý tham chiếu Message ID để đồng bộ Reaction, Thu hồi, Xoá, Trạng thái & Tìm kiếm
+    private final Map<Long, JComponent>         messageComponentMap  = new HashMap<>();
+    private final Map<Long, JPanel>             messageRowMap        = new HashMap<>();
     private final Map<String, Deque<JComponent>> pendingSelfMessages = new HashMap<>();
+    private final Map<String, List<Long>>       selfMessageIdsByConv = new HashMap<>();
+    private final Map<Long, String>             pendingStatusMap     = new HashMap<>();
+    private final Map<String, List<SearchableEntry>> searchableMessages = new HashMap<>();
+
+    // Ảnh đại diện tuỳ chỉnh (username -> BufferedImage)
+    private static final Map<String, BufferedImage> CUSTOM_AVATARS = new ConcurrentHashMap<>();
+    private final Map<String, String> displayToUsername = new HashMap<>();
+
+    // Nhóm chat tuỳ chọn thành viên
+    private final Map<String, RoomInfo> customRooms = new LinkedHashMap<>();
+    private List<String[]> allRegisteredUsers = new ArrayList<>();
+
+    // Ghim & Tắt thông báo hội thoại
+    private final Set<String> pinnedConvs = new LinkedHashSet<>();
+    private final Set<String> mutedConvs  = new HashSet<>();
 
     private String activeConversation = GROUP_ID;
     private String activeLabel        = GROUP_LABEL;
     private boolean filterUnreadOnly  = false;
+    private boolean refreshingConvList  = false;
     private String searchQuery        = "";
     private List<String[]> cachedUsers = new ArrayList<>();
+
+    // Trạng thái trả lời (Reply)
+    private long   replyingToId      = -1L;
+    private String replyingToSender  = null;
+    private String replyingToPreview = null;
 
     // UI refs
     private JScrollPane      chatScroll;
@@ -61,14 +89,29 @@ public class ChatUI extends JFrame {
     private JButton          sendOrLikeBtn;
     private JLabel           chatTitleLbl;
     private JLabel           chatStatusLbl;
+    private AvatarLabel      selfAvatarLabel;
     private AvatarLabel      headerAvatar;
     private JPanel           rightInfoPanel;
     private JPanel           rightInfoBody;
     private AvatarLabel      infoAvatar;
     private JLabel           infoNameLbl;
+    private JLabel           commonGroupRow;
+    private JPanel           muteActionItem;
+    private JLabel           muteActionTxt;
+    private JPanel           pinActionItem;
+    private JLabel           pinActionTxt;
     private JPanel           infoFileListPanel;
     private JPanel           infoMediaGridPanel;
     private JButton          viewAllMediaBtn;
+    private JPanel           replyBannerPanel;
+    private JLabel           replyBannerTitleLbl;
+    private JLabel           replyBannerPreviewLbl;
+    private JPanel           chatSearchBar;
+    private JTextField       chatSearchField;
+    private JLabel           chatSearchCountLbl;
+    private JButton          chatSearchBtn;
+    private List<SearchableEntry> currentSearchHits = new ArrayList<>();
+    private int                   currentSearchHitIdx = -1;
     private DefaultListModel<ConvItem> convListModel;
     private JList<ConvItem>            convList;
     private EmojiPickerPopup           emojiPickerPopup;
@@ -76,6 +119,12 @@ public class ChatUI extends JFrame {
     private int lastInputCaretEnd   = 0;
 
     private record FileEntry(String name, long size, File file, String time) {}
+    private record RoomInfo(String roomKey, String name, List<String> members) {}
+    private record SearchableEntry(long msgId, JPanel row, JComponent comp, String text) {}
+
+    public static boolean isRoomId(String convId) {
+        return convId != null && convId.startsWith("ROOM_");
+    }
 
     public ChatUI(ChatClient client, String selfUsername, String selfDisplayName, String serverHost) {
         super("Zalo - " + selfDisplayName);
@@ -130,6 +179,7 @@ public class ChatUI extends JFrame {
     private static class AvatarLabel extends JLabel {
         private Color bg;
         private String initials;
+        private String avatarKey;
         private final int size;
 
         private static final Color[] PALETTE = {
@@ -138,15 +188,24 @@ public class ChatUI extends JFrame {
         };
 
         AvatarLabel(String name, boolean isGroup, int size) {
+            this(name, isGroup, size, null);
+        }
+
+        AvatarLabel(String name, boolean isGroup, int size, String avatarKey) {
             this.size = size;
             setPreferredSize(new Dimension(size, size));
             setMinimumSize(new Dimension(size, size));
             setMaximumSize(new Dimension(size, size));
             setOpaque(false);
-            updateIdentity(name, isGroup);
+            updateIdentity(name, isGroup, avatarKey);
         }
 
         void updateIdentity(String name, boolean isGroup) {
+            updateIdentity(name, isGroup, null);
+        }
+
+        void updateIdentity(String name, boolean isGroup, String avatarKey) {
+            this.avatarKey = avatarKey;
             if (isGroup) {
                 initials = "G";
                 bg = new Color(0x0068FF);
@@ -180,16 +239,27 @@ public class ChatUI extends JFrame {
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_LCD_HRGB);
             g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+            g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
             g2.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
             g2.scale(scale, scale);
-            g2.setColor(bg);
-            g2.fillOval(0, 0, size - 1, size - 1);
-            g2.setColor(Color.WHITE);
-            g2.setFont(new Font(Font.SANS_SERIF, Font.BOLD, Math.max(11, size / 3)));
-            FontMetrics fm = g2.getFontMetrics();
-            int x = (size - fm.stringWidth(initials)) / 2;
-            int y = (size - fm.getHeight()) / 2 + fm.getAscent();
-            g2.drawString(initials, x, y);
+
+            BufferedImage customImg = (avatarKey != null) ? CUSTOM_AVATARS.get(avatarKey) : null;
+            if (customImg != null) {
+                g2.setClip(new Ellipse2D.Double(0, 0, size - 1, size - 1));
+                g2.drawImage(customImg, 0, 0, size, size, null);
+                g2.setClip(null);
+                g2.setColor(new Color(0, 0, 0, 24));
+                g2.drawOval(0, 0, size - 1, size - 1);
+            } else {
+                g2.setColor(bg);
+                g2.fillOval(0, 0, size - 1, size - 1);
+                g2.setColor(Color.WHITE);
+                g2.setFont(new Font(Font.SANS_SERIF, Font.BOLD, Math.max(11, size / 3)));
+                FontMetrics fm = g2.getFontMetrics();
+                int x = (size - fm.stringWidth(initials)) / 2;
+                int y = (size - fm.getHeight()) / 2 + fm.getAscent();
+                g2.drawString(initials, x, y);
+            }
             g2.dispose();
 
             Graphics2D gOut = (Graphics2D) g.create();
@@ -200,8 +270,13 @@ public class ChatUI extends JFrame {
     }
 
     private static class UnreadBadge extends JLabel {
+        private final boolean muted;
         UnreadBadge(int count) {
+            this(count, false);
+        }
+        UnreadBadge(int count, boolean muted) {
             super(count > 99 ? "5+" : String.valueOf(count), SwingConstants.CENTER);
+            this.muted = muted;
             setFont(new Font(Font.SANS_SERIF, Font.BOLD, 10));
             setForeground(Color.WHITE);
             setOpaque(false);
@@ -224,7 +299,7 @@ public class ChatUI extends JFrame {
             g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
             g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_LCD_HRGB);
             g2.scale(scale, scale);
-            g2.setColor(ChatColor.BADGE_BG);
+            g2.setColor(muted ? new Color(0x94A3B8) : ChatColor.BADGE_BG);
             g2.fillRoundRect(0, 0, w, h, h, h);
             g2.dispose();
             Graphics2D gOut = (Graphics2D) g.create();
@@ -630,8 +705,15 @@ public class ChatUI extends JFrame {
         JPanel avatarWrap = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 0));
         avatarWrap.setOpaque(false);
         avatarWrap.setMaximumSize(new Dimension(64, 60));
-        AvatarLabel selfAvatar = new AvatarLabel(selfDisplayName, false, 44);
-        avatarWrap.add(selfAvatar);
+        selfAvatarLabel = new AvatarLabel(selfDisplayName, false, 44, selfUsername);
+        selfAvatarLabel.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        selfAvatarLabel.setToolTipText("Nhấn để đổi ảnh đại diện");
+        selfAvatarLabel.addMouseListener(new MouseAdapter() {
+            @Override public void mouseClicked(MouseEvent e) {
+                if (SwingUtilities.isLeftMouseButton(e)) chooseAndUploadAvatar();
+            }
+        });
+        avatarWrap.add(selfAvatarLabel);
 
         nav.add(avatarWrap);
         nav.add(Box.createVerticalStrut(10));
@@ -740,7 +822,14 @@ public class ChatUI extends JFrame {
 
         searchWrap.add(searchIcon,  BorderLayout.WEST);
         searchWrap.add(searchField, BorderLayout.CENTER);
-        searchRow.add(searchWrap,   BorderLayout.CENTER);
+
+        JButton createGroupSideBtn = createHeaderVectorButton(
+                ZaloVectorIcon.Type.GROUP_ADD, ChatColor.ICON_GROUP, "Tạo nhóm trò chuyện", false);
+        createGroupSideBtn.setPreferredSize(new Dimension(32, 30));
+        createGroupSideBtn.addActionListener(e -> openCreateGroupDialog());
+
+        searchRow.add(searchWrap,         BorderLayout.CENTER);
+        searchRow.add(createGroupSideBtn, BorderLayout.EAST);
 
         JPanel filterRow = new JPanel(new BorderLayout());
         filterRow.setBackground(ChatColor.BG_SIDEBAR);
@@ -805,12 +894,35 @@ public class ChatUI extends JFrame {
         convList.setBorder(null);
         convList.setCellRenderer(new ConvCellRenderer());
         convList.addListSelectionListener(e -> {
-            if (e.getValueIsAdjusting()) return;
+            if (e.getValueIsAdjusting() || refreshingConvList) return;
             ConvItem sel = convList.getSelectedValue();
             if (sel != null) {
                 unreadCounts.remove(sel.id);
                 switchConversation(sel.id, sel.label);
                 convList.repaint();
+            }
+        });
+
+        convList.addMouseListener(new MouseAdapter() {
+            @Override public void mousePressed(MouseEvent e)  { maybeShowConvMenu(e); }
+            @Override public void mouseReleased(MouseEvent e) { maybeShowConvMenu(e); }
+            private void maybeShowConvMenu(MouseEvent e) {
+                if (!e.isPopupTrigger() && !SwingUtilities.isRightMouseButton(e)) return;
+                int idx = convList.locationToIndex(e.getPoint());
+                if (idx < 0) return;
+                convList.setSelectedIndex(idx);
+                ConvItem item = convListModel.getElementAt(idx);
+                if (item == null) return;
+                JPopupMenu menu = new JPopupMenu();
+                boolean isPinned = pinnedConvs.contains(item.id);
+                boolean isMuted  = mutedConvs.contains(item.id);
+                JMenuItem pinIt = new JMenuItem(isPinned ? "Bỏ ghim hội thoại" : "Ghim hội thoại");
+                pinIt.addActionListener(ev -> togglePinConversation(item.id));
+                JMenuItem muteIt = new JMenuItem(isMuted ? "Bật thông báo" : "Tắt thông báo");
+                muteIt.addActionListener(ev -> toggleMuteConversation(item.id));
+                menu.add(pinIt);
+                menu.add(muteIt);
+                menu.show(convList, e.getX(), e.getY());
             }
         });
 
@@ -840,7 +952,7 @@ public class ChatUI extends JFrame {
             row.setBorder(new EmptyBorder(10, 12, 10, 12));
             row.setBackground(isSelected ? ChatColor.SIDEBAR_SEL : ChatColor.BG_SIDEBAR);
 
-            AvatarLabel avatar = new AvatarLabel(value.label, value.group, 46);
+            AvatarLabel avatar = new AvatarLabel(value.label, value.group, 46, value.group ? null : value.id);
             JPanel avatarWrap = new JPanel(new BorderLayout());
             avatarWrap.setOpaque(false);
             avatarWrap.setPreferredSize(new Dimension(48, 48));
@@ -875,11 +987,15 @@ public class ChatUI extends JFrame {
             topRow.setOpaque(false);
 
             int unread = unreadCounts.getOrDefault(value.id, 0);
-            JLabel nameLbl = new JLabel(value.label);
+            boolean isPinned = pinnedConvs.contains(value.id);
+            boolean isMuted  = mutedConvs.contains(value.id);
+
+            String titlePrefix = isPinned ? "📌 " : "";
+            JLabel nameLbl = new JLabel(titlePrefix + value.label);
             nameLbl.setFont(ChatBubble.pickEmojiCapableFont(unread > 0 ? Font.BOLD : Font.PLAIN, 14));
             nameLbl.setForeground(ChatColor.TEXT_MAIN);
 
-            String timeStr = lastMsgTime.getOrDefault(value.id, "");
+            String timeStr = (isMuted ? "🔇 " : "") + lastMsgTime.getOrDefault(value.id, "");
             JLabel timeLbl = new JLabel(timeStr);
             timeLbl.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
             timeLbl.setForeground(ChatColor.TEXT_SUB);
@@ -890,8 +1006,9 @@ public class ChatUI extends JFrame {
             JPanel botRow = new JPanel(new BorderLayout(4, 0));
             botRow.setOpaque(false);
 
-            String rawPreview = lastMsgPreview.getOrDefault(value.id,
-                    value.group ? "Nhóm chat chung" : "Bắt đầu cuộc trò chuyện");
+            String defaultPreview = GROUP_ID.equals(value.id) ? "Nhóm chat chung"
+                    : (value.group ? "Nhóm trò chuyện" : "Bắt đầu cuộc trò chuyện");
+            String rawPreview = lastMsgPreview.getOrDefault(value.id, defaultPreview);
             String safePreview = ChatBubble.truncateUnicodeSafe(rawPreview, PREVIEW_MAX_CODEPOINTS);
 
             JLabel previewLbl = new JLabel(safePreview);
@@ -900,7 +1017,7 @@ public class ChatUI extends JFrame {
 
             botRow.add(previewLbl, BorderLayout.CENTER);
             if (unread > 0) {
-                botRow.add(new UnreadBadge(unread), BorderLayout.EAST);
+                botRow.add(new UnreadBadge(unread, isMuted), BorderLayout.EAST);
             }
 
             centerCol.add(topRow, BorderLayout.NORTH);
@@ -951,11 +1068,12 @@ public class ChatUI extends JFrame {
 
         JButton callBtn       = createHeaderVectorButton(ZaloVectorIcon.Type.CALL,        ChatColor.ICON_CALL,    "Cuộc gọi thoại", false);
         JButton videoBtn      = createHeaderVectorButton(ZaloVectorIcon.Type.VIDEO,       ChatColor.ICON_VIDEO,   "Cuộc gọi video", false);
-        JButton searchBtn     = createHeaderVectorButton(ZaloVectorIcon.Type.SEARCH,      ChatColor.ICON_DEFAULT, "Tìm kiếm tin nhắn", false);
+        chatSearchBtn         = createHeaderVectorButton(ZaloVectorIcon.Type.SEARCH,      ChatColor.ICON_DEFAULT, "Tìm kiếm tin nhắn (Ctrl+F)", false);
         JButton toggleInfoBtn = createHeaderVectorButton(ZaloVectorIcon.Type.PANEL_SPLIT, ChatColor.ACCENT,       "Thông tin hội thoại", true);
 
         callBtn.addActionListener(e -> initiateCallFromHeader(false));
         videoBtn.addActionListener(e -> initiateCallFromHeader(true));
+        chatSearchBtn.addActionListener(e -> toggleChatSearchBar());
 
         toggleInfoBtn.addActionListener(e -> {
             boolean vis = !rightInfoPanel.isVisible();
@@ -966,12 +1084,27 @@ public class ChatUI extends JFrame {
 
         actions.add(callBtn);
         actions.add(videoBtn);
-        actions.add(searchBtn);
+        actions.add(chatSearchBtn);
         actions.add(toggleInfoBtn);
 
         titleBar.add(leftHeader, BorderLayout.WEST);
         titleBar.add(actions,    BorderLayout.EAST);
-        chatPanel.add(titleBar,   BorderLayout.NORTH);
+
+        chatSearchBar = buildChatSearchBar();
+        chatSearchBar.setVisible(false);
+
+        JPanel northStack = new JPanel();
+        northStack.setLayout(new BoxLayout(northStack, BoxLayout.Y_AXIS));
+        northStack.add(titleBar);
+        northStack.add(chatSearchBar);
+
+        getRootPane().registerKeyboardAction(
+                e -> openChatSearchBar(),
+                KeyStroke.getKeyStroke(KeyEvent.VK_F, InputEvent.CTRL_DOWN_MASK),
+                JComponent.WHEN_IN_FOCUSED_WINDOW
+        );
+
+        chatPanel.add(northStack, BorderLayout.NORTH);
 
         chatScroll = new JScrollPane(conversationFeeds.get(GROUP_ID));
         chatScroll.setBorder(null);
@@ -983,6 +1116,9 @@ public class ChatUI extends JFrame {
         JPanel inputBar = new JPanel(new BorderLayout(0, 0));
         inputBar.setBackground(ChatColor.BG_PANEL);
         inputBar.setBorder(new MatteBorder(1, 0, 0, 0, ChatColor.DIVIDER));
+
+        replyBannerPanel = buildReplyBannerPanel();
+        replyBannerPanel.setVisible(false);
 
         JPanel toolRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 5));
         toolRow.setBackground(ChatColor.BG_PANEL);
@@ -1095,15 +1231,125 @@ public class ChatUI extends JFrame {
         inputRow.add(inputField,        BorderLayout.CENTER);
         inputRow.add(rightInputActions, BorderLayout.EAST);
 
-        inputBar.add(toolRow,  BorderLayout.NORTH);
-        inputBar.add(inputRow, BorderLayout.CENTER);
-        chatPanel.add(inputBar, BorderLayout.SOUTH);
+        JPanel topInputStack = new JPanel();
+        topInputStack.setLayout(new BoxLayout(topInputStack, BoxLayout.Y_AXIS));
+        topInputStack.setOpaque(false);
+        topInputStack.add(replyBannerPanel);
+        topInputStack.add(toolRow);
+
+        inputBar.add(topInputStack, BorderLayout.NORTH);
+        inputBar.add(inputRow,      BorderLayout.CENTER);
+        chatPanel.add(inputBar,     BorderLayout.SOUTH);
 
         return chatPanel;
     }
 
+    private JPanel buildChatSearchBar() {
+        JPanel bar = new JPanel(new BorderLayout(8, 0));
+        bar.setBackground(new Color(0xF8FAFC));
+        bar.setBorder(new CompoundBorder(
+                new MatteBorder(0, 0, 1, 0, ChatColor.DIVIDER),
+                new EmptyBorder(6, 16, 6, 16)));
+
+        JLabel icon = new JLabel(new ZaloVectorIcon(ZaloVectorIcon.Type.SEARCH, 16, ChatColor.ACCENT));
+        chatSearchField = new JTextField();
+        chatSearchField.setFont(ChatBubble.pickEmojiCapableFont(13));
+        chatSearchField.setBorder(new CompoundBorder(
+                new LineBorder(new Color(0xCBD5E1), 1, true),
+                new EmptyBorder(4, 8, 4, 8)));
+        chatSearchField.setToolTipText("Nhập từ khóa tìm tin nhắn trong hội thoại hiện tại");
+        chatSearchField.getDocument().addDocumentListener(new DocumentListener() {
+            public void insertUpdate(DocumentEvent e)  { runInChatSearch(); }
+            public void removeUpdate(DocumentEvent e)  { runInChatSearch(); }
+            public void changedUpdate(DocumentEvent e) { runInChatSearch(); }
+        });
+        chatSearchField.addActionListener(e -> stepSearchMatch(1));
+        chatSearchField.registerKeyboardAction(
+                e -> closeChatSearchBar(),
+                KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0),
+                JComponent.WHEN_FOCUSED
+        );
+
+        JPanel rightControls = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
+        rightControls.setOpaque(false);
+
+        chatSearchCountLbl = new JLabel("0/0");
+        chatSearchCountLbl.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 12));
+        chatSearchCountLbl.setForeground(ChatColor.TEXT_SUB);
+        chatSearchCountLbl.setBorder(new EmptyBorder(0, 4, 0, 6));
+
+        JButton prevBtn = new JButton("▲");
+        JButton nextBtn = new JButton("▼");
+        JButton closeBtn = new JButton("✕");
+        for (JButton b : new JButton[]{prevBtn, nextBtn, closeBtn}) {
+            b.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
+            b.setFocusPainted(false);
+            b.setMargin(new Insets(2, 7, 2, 7));
+            b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        }
+        prevBtn.setToolTipText("Kết quả trước");
+        nextBtn.setToolTipText("Kết quả tiếp theo");
+        closeBtn.setToolTipText("Đóng tìm kiếm");
+        prevBtn.addActionListener(e -> stepSearchMatch(-1));
+        nextBtn.addActionListener(e -> stepSearchMatch(1));
+        closeBtn.addActionListener(e -> closeChatSearchBar());
+
+        rightControls.add(chatSearchCountLbl);
+        rightControls.add(prevBtn);
+        rightControls.add(nextBtn);
+        rightControls.add(closeBtn);
+
+        bar.add(icon,          BorderLayout.WEST);
+        bar.add(chatSearchField, BorderLayout.CENTER);
+        bar.add(rightControls, BorderLayout.EAST);
+        return bar;
+    }
+
+    private JPanel buildReplyBannerPanel() {
+        JPanel banner = new JPanel(new BorderLayout(8, 0)) {
+            @Override protected void paintComponent(Graphics g) {
+                super.paintComponent(g);
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setColor(ChatColor.ACCENT);
+                g2.fillRect(14, 6, 3, getHeight() - 12);
+                g2.dispose();
+            }
+        };
+        banner.setBackground(new Color(0xF0F7FF));
+        banner.setBorder(new CompoundBorder(
+                new MatteBorder(0, 0, 1, 0, ChatColor.DIVIDER),
+                new EmptyBorder(6, 24, 6, 12)));
+
+        JPanel textCol = new JPanel(new BorderLayout(0, 2));
+        textCol.setOpaque(false);
+        replyBannerTitleLbl = new JLabel("Trả lời");
+        replyBannerTitleLbl.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
+        replyBannerTitleLbl.setForeground(ChatColor.ACCENT);
+
+        replyBannerPreviewLbl = new JLabel("");
+        replyBannerPreviewLbl.setFont(ChatBubble.pickEmojiCapableFont(12));
+        replyBannerPreviewLbl.setForeground(ChatColor.TEXT_SUB);
+
+        textCol.add(replyBannerTitleLbl,   BorderLayout.NORTH);
+        textCol.add(replyBannerPreviewLbl, BorderLayout.SOUTH);
+
+        JButton cancelBtn = new JButton("✕");
+        cancelBtn.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
+        cancelBtn.setForeground(ChatColor.TEXT_SUB);
+        cancelBtn.setContentAreaFilled(false);
+        cancelBtn.setBorderPainted(false);
+        cancelBtn.setFocusPainted(false);
+        cancelBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        cancelBtn.setToolTipText("Hủy trả lời");
+        cancelBtn.addActionListener(e -> clearReply());
+
+        banner.add(textCol,   BorderLayout.CENTER);
+        banner.add(cancelBtn, BorderLayout.EAST);
+        return banner;
+    }
+
     private void initiateCallFromHeader(boolean isVideo) {
-        if (GROUP_ID.equals(activeConversation)) {
+        if (GROUP_ID.equals(activeConversation) || isRoomId(activeConversation)) {
             JOptionPane.showMessageDialog(this,
                     "Vui lòng chọn một tài khoản cụ thể ở danh sách bên trái để thực hiện cuộc gọi 1-1.",
                     "Thông báo", JOptionPane.INFORMATION_MESSAGE);
@@ -1309,9 +1555,18 @@ public class ChatUI extends JFrame {
         };
         quickActions.setOpaque(false);
         quickActions.setAlignmentX(Component.CENTER_ALIGNMENT);
-        quickActions.add(buildCircleActionItem(ZaloVectorIcon.Type.BELL,      ChatColor.ICON_EMOJI, "<html><center>Tắt thông<br>báo</center></html>"));
-        quickActions.add(buildCircleActionItem(ZaloVectorIcon.Type.PIN,       ChatColor.ICON_CUT,   "<html><center>Ghim hội<br>thoại</center></html>"));
-        quickActions.add(buildCircleActionItem(ZaloVectorIcon.Type.GROUP_ADD, ChatColor.ICON_GROUP, "<html><center>Tạo nhóm<br>trò chuyện</center></html>"));
+        muteActionItem = buildCircleActionItem(ZaloVectorIcon.Type.BELL,      ChatColor.ICON_EMOJI, "<html><center>Tắt thông<br>báo</center></html>",
+                () -> toggleMuteConversation(activeConversation));
+        pinActionItem  = buildCircleActionItem(ZaloVectorIcon.Type.PIN,       ChatColor.ICON_CUT,   "<html><center>Ghim hội<br>thoại</center></html>",
+                () -> togglePinConversation(activeConversation));
+        JPanel createGroupItem = buildCircleActionItem(ZaloVectorIcon.Type.GROUP_ADD, ChatColor.ICON_GROUP, "<html><center>Tạo nhóm<br>trò chuyện</center></html>",
+                this::openCreateGroupDialog);
+        muteActionTxt = (JLabel) muteActionItem.getClientProperty("labelRef");
+        pinActionTxt  = (JLabel) pinActionItem.getClientProperty("labelRef");
+
+        quickActions.add(muteActionItem);
+        quickActions.add(pinActionItem);
+        quickActions.add(createGroupItem);
 
         profileSec.add(infoAvatar);
         profileSec.add(verticalStrut(10));
@@ -1332,7 +1587,7 @@ public class ChatUI extends JFrame {
         reminderRow.setMinimumSize(new Dimension(0, reminderRow.getPreferredSize().height));
         reminderRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, reminderRow.getPreferredSize().height));
 
-        JLabel commonGroupRow = new JLabel("1 nhóm chung",
+        commonGroupRow = new JLabel("1 nhóm chung",
                 new ZaloVectorIcon(ZaloVectorIcon.Type.GROUP_ADD, 18, ChatColor.ICON_GROUP), SwingConstants.LEFT);
         commonGroupRow.setIconTextGap(10);
         commonGroupRow.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 13));
@@ -1408,7 +1663,7 @@ public class ChatUI extends JFrame {
         return panel;
     }
 
-    private JPanel buildCircleActionItem(ZaloVectorIcon.Type iconType, Color color, String htmlText) {
+    private JPanel buildCircleActionItem(ZaloVectorIcon.Type iconType, Color color, String htmlText, Runnable onClick) {
         JPanel item = new JPanel();
         item.setLayout(new BoxLayout(item, BoxLayout.Y_AXIS));
         item.setOpaque(false);
@@ -1422,7 +1677,10 @@ public class ChatUI extends JFrame {
             @Override protected void paintComponent(Graphics g) {
                 Graphics2D g2 = (Graphics2D) g.create();
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                if (hovered[0]) {
+                boolean active = Boolean.TRUE.equals(item.getClientProperty("actionActive"));
+                if (active) {
+                    g2.setColor(new Color(0xDCEBFF));
+                } else if (hovered[0]) {
                     g2.setColor(new Color(color.getRed(), color.getGreen(), color.getBlue(), 38));
                 } else {
                     g2.setColor(new Color(0xF0F2F5));
@@ -1441,6 +1699,8 @@ public class ChatUI extends JFrame {
         txt.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
         txt.setForeground(ChatColor.TEXT_SUB);
         txt.setAlignmentX(Component.CENTER_ALIGNMENT);
+        item.putClientProperty("labelRef", txt);
+        item.putClientProperty("circleRef", circle);
 
         MouseAdapter hoverAdapter = new MouseAdapter() {
             @Override public void mouseEntered(MouseEvent e) {
@@ -1455,9 +1715,15 @@ public class ChatUI extends JFrame {
                 txt.setForeground(ChatColor.TEXT_SUB);
                 circle.repaint();
             }
+            @Override public void mouseClicked(MouseEvent e) {
+                if (SwingUtilities.isLeftMouseButton(e) && onClick != null) {
+                    onClick.run();
+                }
+            }
         };
         item.addMouseListener(hoverAdapter);
         circle.addMouseListener(hoverAdapter);
+        txt.addMouseListener(hoverAdapter);
 
         item.add(circle);
         item.add(verticalStrut(4));
@@ -1653,16 +1919,38 @@ public class ChatUI extends JFrame {
     private void switchConversation(String convId, String label) {
         activeConversation = convId;
         activeLabel        = label;
-        boolean isGroup    = GROUP_ID.equals(convId);
+        boolean isMainGroup = GROUP_ID.equals(convId);
+        boolean isRoom      = isRoomId(convId);
+        boolean isGroup     = isMainGroup || isRoom;
+
+        String statusStr;
+        if (isRoom) {
+            RoomInfo r = customRooms.get(convId);
+            int cnt = (r != null && r.members() != null) ? r.members().size() : 1;
+            statusStr = cnt + " thành viên";
+        } else {
+            statusStr = isMainGroup ? "Nhóm chat chung" : "Vừa truy cập";
+        }
 
         chatTitleLbl.setText(label);
-        chatStatusLbl.setText(isGroup ? "Nhóm chat chung" : "Vừa truy cập");
-        headerAvatar.updateIdentity(label, isGroup);
+        chatStatusLbl.setForeground(ChatColor.TEXT_SUB);
+        chatStatusLbl.setText(statusStr);
+        headerAvatar.updateIdentity(label, isGroup, isGroup ? null : convId);
 
         if (infoAvatar != null && infoNameLbl != null) {
-            infoAvatar.updateIdentity(label, isGroup);
+            infoAvatar.updateIdentity(label, isGroup, isGroup ? null : convId);
             infoNameLbl.setText(label);
+            if (commonGroupRow != null) {
+                commonGroupRow.setText(isRoom ? statusStr : "1 nhóm chung");
+            }
+            updateRightPanelActionStates();
             refreshRightInfoSharedContent();
+        }
+
+        clearReply();
+        clearAllSearchHighlights();
+        if (chatSearchBar != null && chatSearchBar.isVisible()) {
+            runInChatSearch();
         }
 
         MessageFeedPanel feed = conversationFeeds.computeIfAbsent(convId, k -> new MessageFeedPanel());
@@ -1671,9 +1959,12 @@ public class ChatUI extends JFrame {
         inputField.repaint();
         inputField.requestFocusInWindow();
 
-        if (!isGroup && feed.getComponentCount() == 0) {
+        if (isRoom && feed.getComponentCount() == 0) {
+            client.requestRoomHistory(convId);
+        } else if (!isMainGroup && !isRoom && feed.getComponentCount() == 0) {
             client.requestPrivateHistory(convId);
         }
+        client.markConversationSeen(convId);
     }
 
     private void sendMessage() {
@@ -1682,12 +1973,24 @@ public class ChatUI extends JFrame {
 
         String now = java.time.LocalTime.now()
                 .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
-        appendMessage(activeConversation, selfDisplayName, text, true, now, -1L, "");
-
-        if (GROUP_ID.equals(activeConversation)) {
-            client.sendMessage(text);
+        if (replyingToId > 0) {
+            long rId = replyingToId;
+            String rSender = replyingToSender;
+            String rPreview = replyingToPreview;
+            appendMessage(activeConversation, selfDisplayName, text, true, now, -1L, "",
+                    false, rId, rSender, rPreview, "sent");
+            client.sendReplyMessage(activeConversation, rId, rSender, rPreview, text);
+            clearReply();
         } else {
-            client.sendPrivateMessage(activeConversation, text);
+            appendMessage(activeConversation, selfDisplayName, text, true, now, -1L, "",
+                    false, -1L, null, null, "sent");
+            if (GROUP_ID.equals(activeConversation)) {
+                client.sendMessage(text);
+            } else if (isRoomId(activeConversation)) {
+                client.sendRoomMessage(activeConversation, text);
+            } else {
+                client.sendPrivateMessage(activeConversation, text);
+            }
         }
         inputField.setText("");
     }
@@ -1711,30 +2014,213 @@ public class ChatUI extends JFrame {
 
     public void updateUserList(List<String[]> users) {
         this.cachedUsers = new ArrayList<>(users);
+        for (String[] u : users) {
+            if (u.length >= 2) displayToUsername.put(u[0], u[1]);
+        }
         refreshConversationListModel();
     }
 
-    private void refreshConversationListModel() {
-        ConvItem selected = convList != null ? convList.getSelectedValue() : null;
-        convListModel.clear();
-
-        if (matchesSearchAndFilter(GROUP_ID, GROUP_LABEL)) {
-            convListModel.addElement(new ConvItem(GROUP_ID, GROUP_LABEL, true));
+    public void updateAllUsers(List<String[]> users) {
+        this.allRegisteredUsers = new ArrayList<>(users);
+        for (String[] u : users) {
+            if (u.length >= 2) displayToUsername.put(u[0], u[1]);
         }
-        for (String[] u : cachedUsers) {
-            if (u[1].equals(selfUsername)) continue;
-            if (matchesSearchAndFilter(u[1], u[0])) {
-                convListModel.addElement(new ConvItem(u[1], u[0], false));
+    }
+
+    public void updateRoomsList(List<String[]> rooms) {
+        for (String[] r : rooms) {
+            if (r.length >= 3) {
+                List<String> members = new ArrayList<>();
+                for (String m : r[2].split(",")) {
+                    if (!m.trim().isEmpty()) members.add(m.trim());
+                }
+                addOrUpdateRoomInternal(r[0], r[1], members);
             }
         }
+        refreshConversationListModel();
+    }
 
-        if (selected != null && convListModel.size() > 0) {
-            for (int i = 0; i < convListModel.size(); i++) {
-                if (convListModel.get(i).id.equals(selected.id)) {
-                    convList.setSelectedIndex(i);
-                    break;
+    public void addOrUpdateRoom(String roomKey, String name, List<String> members) {
+        addOrUpdateRoomInternal(roomKey, name, members);
+        refreshConversationListModel();
+        if (roomKey.equals(activeConversation)) {
+            chatStatusLbl.setText(members.size() + " thành viên");
+            if (commonGroupRow != null) commonGroupRow.setText(members.size() + " thành viên");
+        }
+    }
+
+    private void addOrUpdateRoomInternal(String roomKey, String name, List<String> members) {
+        customRooms.put(roomKey, new RoomInfo(roomKey, name, new ArrayList<>(members)));
+        conversationFeeds.computeIfAbsent(roomKey, k -> new MessageFeedPanel());
+        lastMsgPreview.putIfAbsent(roomKey, members.size() + " thành viên");
+        lastMsgTime.putIfAbsent(roomKey, "Mới tạo");
+    }
+
+    public void updateUserAvatar(String username, BufferedImage img) {
+        if (username == null || username.isBlank() || img == null) return;
+        CUSTOM_AVATARS.put(username, img);
+        if (username.equals(selfUsername) && selfAvatarLabel != null) {
+            selfAvatarLabel.repaint();
+        }
+        if (username.equals(activeConversation)) {
+            if (headerAvatar != null) headerAvatar.repaint();
+            if (infoAvatar != null) infoAvatar.repaint();
+        }
+        if (convList != null) convList.repaint();
+        if (chatScroll != null) chatScroll.repaint();
+    }
+
+    public void applyConvPrefs(List<String[]> prefs) {
+        pinnedConvs.clear();
+        mutedConvs.clear();
+        for (String[] p : prefs) {
+            if (p.length < 3) continue;
+            String cid = p[0];
+            if ("1".equals(p[1])) pinnedConvs.add(cid);
+            if ("1".equals(p[2])) mutedConvs.add(cid);
+        }
+        refreshConversationListModel();
+        updateRightPanelActionStates();
+    }
+
+    private void togglePinConversation(String convId) {
+        if (convId == null || convId.isBlank()) return;
+        if (!pinnedConvs.remove(convId)) {
+            pinnedConvs.add(convId);
+        }
+        client.updateConversationPref(convId, pinnedConvs.contains(convId), mutedConvs.contains(convId));
+        refreshConversationListModel();
+        updateRightPanelActionStates();
+    }
+
+    private void toggleMuteConversation(String convId) {
+        if (convId == null || convId.isBlank()) return;
+        if (!mutedConvs.remove(convId)) {
+            mutedConvs.add(convId);
+        }
+        client.updateConversationPref(convId, pinnedConvs.contains(convId), mutedConvs.contains(convId));
+        if (convList != null) convList.repaint();
+        updateRightPanelActionStates();
+    }
+
+    private void updateRightPanelActionStates() {
+        if (muteActionItem != null && muteActionTxt != null) {
+            boolean muted = mutedConvs.contains(activeConversation);
+            muteActionItem.putClientProperty("actionActive", muted);
+            muteActionTxt.setText(muted ? "<html><center>Bật thông<br>báo</center></html>"
+                    : "<html><center>Tắt thông<br>báo</center></html>");
+            muteActionItem.repaint();
+        }
+        if (pinActionItem != null && pinActionTxt != null) {
+            boolean pinned = pinnedConvs.contains(activeConversation);
+            pinActionItem.putClientProperty("actionActive", pinned);
+            pinActionTxt.setText(pinned ? "<html><center>Bỏ ghim<br>hội thoại</center></html>"
+                    : "<html><center>Ghim hội<br>thoại</center></html>");
+            pinActionItem.repaint();
+        }
+    }
+
+    private void openCreateGroupDialog() {
+        List<String[]> source = !allRegisteredUsers.isEmpty() ? allRegisteredUsers : cachedUsers;
+        List<String[]> candidates = new ArrayList<>();
+        for (String[] u : source) {
+            if (u.length >= 2 && !u[1].equals(selfUsername)) {
+                candidates.add(u);
+            }
+        }
+        if (candidates.isEmpty()) {
+            client.requestAllUsers();
+            JOptionPane.showMessageDialog(this,
+                    "Chưa có người dùng khác để tạo nhóm.",
+                    "Thông báo", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        String preselected = (!GROUP_ID.equals(activeConversation) && !isRoomId(activeConversation))
+                ? activeConversation : null;
+        CreateGroupDialog.Result res = CreateGroupDialog.showAndGet(this, candidates, preselected);
+        if (res != null) {
+            client.createRoom(res.groupName(), res.selectedUsernames());
+        }
+    }
+
+    private void chooseAndUploadAvatar() {
+        JFileChooser fc = new JFileChooser(FileSystemView.getFileSystemView().getHomeDirectory());
+        fc.setDialogTitle("Chọn ảnh đại diện mới");
+        fc.setFileFilter(new FileNameExtensionFilter("Hình ảnh (PNG, JPG, JPEG, GIF, WEBP)", "png", "jpg", "jpeg", "gif", "webp", "bmp"));
+        if (fc.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
+        File selected = fc.getSelectedFile();
+        try {
+            BufferedImage src = ImageIO.read(selected);
+            if (src == null) {
+                JOptionPane.showMessageDialog(this, "Không đọc được tệp hình ảnh.", "Lỗi", JOptionPane.ERROR_MESSAGE);
+                return;
+            }
+            int side = Math.min(src.getWidth(), src.getHeight());
+            int sx = (src.getWidth() - side) / 2;
+            int sy = (src.getHeight() - side) / 2;
+            BufferedImage square = src.getSubimage(sx, sy, side, side);
+
+            BufferedImage scaled = new BufferedImage(128, 128, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g2 = scaled.createGraphics();
+            g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+            g2.drawImage(square, 0, 0, 128, 128, null);
+            g2.dispose();
+
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            ImageIO.write(scaled, "png", baos);
+            String b64 = Base64.getEncoder().encodeToString(baos.toByteArray());
+            updateUserAvatar(selfUsername, scaled);
+            client.updateAvatar(b64);
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(this, "Không thể cập nhật ảnh đại diện:\n" + ex.getMessage(),
+                    "Lỗi", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void refreshConversationListModel() {
+        if (convListModel == null) return;
+        ConvItem selected = convList != null ? convList.getSelectedValue() : null;
+        String targetId = (activeConversation != null && !activeConversation.isEmpty())
+                ? activeConversation : (selected != null ? selected.id : null);
+
+        refreshingConvList = true;
+        try {
+            convListModel.clear();
+
+            List<ConvItem> allItems = new ArrayList<>();
+            if (matchesSearchAndFilter(GROUP_ID, GROUP_LABEL)) {
+                allItems.add(new ConvItem(GROUP_ID, GROUP_LABEL, true));
+            }
+            for (RoomInfo room : customRooms.values()) {
+                if (matchesSearchAndFilter(room.roomKey(), room.name())) {
+                    allItems.add(new ConvItem(room.roomKey(), room.name(), true));
                 }
             }
+            for (String[] u : cachedUsers) {
+                if (u[1].equals(selfUsername)) continue;
+                if (matchesSearchAndFilter(u[1], u[0])) {
+                    allItems.add(new ConvItem(u[1], u[0], false));
+                }
+            }
+
+            // Đặt các hội thoại đã ghim lên đầu danh sách, giữ thứ tự tương đối còn lại
+            for (ConvItem item : allItems) {
+                if (pinnedConvs.contains(item.id)) convListModel.addElement(item);
+            }
+            for (ConvItem item : allItems) {
+                if (!pinnedConvs.contains(item.id)) convListModel.addElement(item);
+            }
+
+            if (targetId != null && convList != null && convListModel.size() > 0) {
+                for (int i = 0; i < convListModel.size(); i++) {
+                    if (convListModel.get(i).id.equals(targetId)) {
+                        convList.setSelectedIndex(i);
+                        break;
+                    }
+                }
+            }
+        } finally {
+            refreshingConvList = false;
         }
     }
 
@@ -1765,6 +2251,14 @@ public class ChatUI extends JFrame {
 
     public void appendMessage(String convId, String from, String text, boolean isSelf,
                               String sentAt, long messageId, String reactions) {
+        appendMessage(convId, from, text, isSelf, sentAt, messageId, reactions,
+                false, -1L, null, null, "delivered");
+    }
+
+    public void appendMessage(String convId, String from, String text, boolean isSelf,
+                              String sentAt, long messageId, String reactions,
+                              boolean recalled, long replyToId, String replySender,
+                              String replyPreview, String deliveryStatus) {
         String timeLabel = "", dateLabel = "";
         if (sentAt != null && sentAt.contains(" ")) {
             String[] p = sentAt.split(" ", 2);
@@ -1782,7 +2276,12 @@ public class ChatUI extends JFrame {
             }
         }
 
-        updateConversationPreview(convId, from, text, isSelf, timeLabel);
+        String previewText = (recalled || "[RECALLED]".equals(text)) ? "Tin nhắn đã được thu hồi" : text;
+        updateConversationPreview(convId, from, previewText, isSelf, timeLabel);
+
+        final ChatBubble[] ref = new ChatBubble[1];
+        String senderLabel = isSelf ? selfDisplayName : from;
+        String safeReplyPrev = ChatBubble.formatPreviewContent(text);
         ChatBubble bubble = new ChatBubble(
                 text,
                 isSelf,
@@ -1790,9 +2289,19 @@ public class ChatUI extends JFrame {
                 messageId,
                 selfUsername,
                 client::sendReaction,
-                reactions
+                reactions,
+                recalled,
+                replyToId,
+                replySender,
+                replyPreview,
+                deliveryStatus,
+                () -> startReply(ref[0].getMessageId(), senderLabel, safeReplyPrev),
+                () -> client.recallMessage(ref[0].getMessageId()),
+                () -> client.deleteMessageForMe(ref[0].getMessageId()),
+                this::scrollToMessage
         );
-        appendBlock(convId, from, bubble, isSelf, messageId);
+        ref[0] = bubble;
+        appendBlock(convId, from, bubble, isSelf, messageId, recalled ? "" : text);
     }
 
     public void appendSystem(String convId, String msg) {
@@ -1809,27 +2318,37 @@ public class ChatUI extends JFrame {
     public void appendFileCard(String convId, String sender, String name, long size, File file, boolean isSelf) {
         String now = java.time.LocalTime.now()
                 .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
-        appendFileCard(convId, sender, name, size, file, isSelf, now, -1L, "");
+        appendFileCard(convId, sender, name, size, file, isSelf, now, -1L, "", "sent", false);
     }
 
     public void appendFileCard(String convId, String sender, String name, long size, File file, boolean isSelf, String timeLabel) {
-        appendFileCard(convId, sender, name, size, file, isSelf, timeLabel, -1L, "");
+        appendFileCard(convId, sender, name, size, file, isSelf, timeLabel, -1L, "", "delivered", false);
     }
 
     public void appendFileCard(String convId, String sender, String name, long size, File file,
                                boolean isSelf, String timeLabel, long messageId, String reactions) {
-        String filePreviewBody = ChatBubble.formatFilePreviewLabel(name);
+        appendFileCard(convId, sender, name, size, file, isSelf, timeLabel, messageId, reactions, "delivered", false);
+    }
+
+    public void appendFileCard(String convId, String sender, String name, long size, File file,
+                               boolean isSelf, String timeLabel, long messageId, String reactions,
+                               String deliveryStatus, boolean recalled) {
+        String filePreviewBody = recalled ? "Tin nhắn đã được thu hồi" : ChatBubble.formatFilePreviewLabel(name);
         String prefix = isSelf ? "Bạn: " : (sender + ": ");
         lastMsgPreview.put(convId, prefix + filePreviewBody);
         lastMsgTime.put(convId, (timeLabel == null || timeLabel.isEmpty()) ? "Vừa xong" : timeLabel);
         if (convList != null) convList.repaint();
 
-        sharedFilesMap.computeIfAbsent(convId, k -> new ArrayList<>())
-                .add(new FileEntry(name, size, file, timeLabel));
-        if (convId.equals(activeConversation)) {
-            refreshRightInfoSharedContent();
+        if (!recalled) {
+            sharedFilesMap.computeIfAbsent(convId, k -> new ArrayList<>())
+                    .add(new FileEntry(name, size, file, timeLabel));
+            if (convId.equals(activeConversation)) {
+                refreshRightInfoSharedContent();
+            }
         }
 
+        final ChatFile[] ref = new ChatFile[1];
+        String senderLabel = isSelf ? selfDisplayName : sender;
         ChatFile fileCard = new ChatFile(
                 name,
                 size,
@@ -1839,14 +2358,20 @@ public class ChatUI extends JFrame {
                 messageId,
                 selfUsername,
                 client::sendReaction,
-                reactions
+                reactions,
+                deliveryStatus,
+                recalled,
+                () -> startReply(ref[0].getMessageId(), senderLabel, ChatBubble.formatFilePreviewLabel(name)),
+                () -> client.recallMessage(ref[0].getMessageId()),
+                () -> client.deleteMessageForMe(ref[0].getMessageId())
         );
-        appendBlock(convId, sender, fileCard, isSelf, messageId);
+        ref[0] = fileCard;
+        appendBlock(convId, sender, fileCard, isSelf, messageId, recalled ? "" : name);
     }
 
     /**
      * Gắn messageId chính thức từ Server trả về (MSG_ACK) vào bong bóng tin nhắn vừa gửi
-     * để người gửi hoặc người nhận có thể thả cảm xúc ngay lập tức.
+     * để người gửi hoặc người nhận có thể thả cảm xúc, trả lời, thu hồi ngay lập tức.
      */
     public void bindPendingSelfMessageId(String convId, long messageId) {
         if (messageId <= 0) return;
@@ -1859,11 +2384,240 @@ public class ChatUI extends JFrame {
                 cf.setMessageId(messageId);
             }
             messageComponentMap.put(messageId, comp);
+            selfMessageIdsByConv.computeIfAbsent(convId, k -> new ArrayList<>()).add(messageId);
             JPanel row = (JPanel) comp.getClientProperty("messageRow");
             if (row != null) {
                 messageRowMap.put(messageId, row);
+                String textKey = (String) comp.getClientProperty("searchText");
+                if (textKey != null) {
+                    searchableMessages.computeIfAbsent(convId, k -> new ArrayList<>())
+                            .add(new SearchableEntry(messageId, row, comp, textKey));
+                }
+            }
+            String bufferedStatus = pendingStatusMap.remove(messageId);
+            if (bufferedStatus != null) {
+                updateMessageDeliveryStatus(convId, messageId, bufferedStatus);
             }
         }
+    }
+
+    public void updateMessageDeliveryStatus(String convId, long messageId, String status) {
+        if (messageId <= 0 || status == null) return;
+        JComponent comp = messageComponentMap.get(messageId);
+        if (comp == null) {
+            pendingStatusMap.put(messageId, status);
+            return;
+        }
+        if (comp instanceof ChatBubble cb) {
+            cb.updateDeliveryStatus(status);
+        } else if (comp instanceof ChatFile cf) {
+            cf.updateDeliveryStatus(status);
+        }
+        relayoutMessageRow(messageId);
+    }
+
+    public void markOwnMessagesSeenUpTo(String convId, long maxMsgId) {
+        List<Long> ids = selfMessageIdsByConv.get(convId);
+        if (ids == null) return;
+        for (Long id : ids) {
+            if (id <= maxMsgId) {
+                updateMessageDeliveryStatus(convId, id, "seen");
+            }
+        }
+    }
+
+    public void onMessageRecalled(String convId, long messageId) {
+        JComponent comp = messageComponentMap.get(messageId);
+        if (comp instanceof ChatBubble cb) {
+            cb.markRecalled();
+        } else if (comp instanceof ChatFile cf) {
+            cf.markRecalled();
+        }
+        List<SearchableEntry> entries = searchableMessages.get(convId);
+        if (entries != null) {
+            entries.removeIf(e -> e.msgId() == messageId);
+        }
+        relayoutMessageRow(messageId);
+    }
+
+    public void onMessageDeletedForMe(String convId, long messageId) {
+        JPanel row = messageRowMap.remove(messageId);
+        messageComponentMap.remove(messageId);
+        List<Long> selfIds = selfMessageIdsByConv.get(convId);
+        if (selfIds != null) selfIds.remove(messageId);
+        List<SearchableEntry> entries = searchableMessages.get(convId);
+        if (entries != null) entries.removeIf(e -> e.msgId() == messageId);
+
+        if (row != null) {
+            Container parent = row.getParent();
+            if (parent != null) {
+                parent.remove(row);
+                parent.revalidate();
+                parent.repaint();
+            }
+        }
+    }
+
+    private void relayoutMessageRow(long messageId) {
+        JPanel messageRow = messageRowMap.get(messageId);
+        if (messageRow != null) {
+            messageRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE));
+            messageRow.invalidate();
+            Dimension pref = messageRow.getPreferredSize();
+            messageRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, pref.height));
+            messageRow.revalidate();
+            messageRow.repaint();
+
+            Container parent = messageRow.getParent();
+            if (parent != null) {
+                parent.revalidate();
+                parent.repaint();
+            }
+        }
+    }
+
+    private void startReply(long msgId, String sender, String preview) {
+        if (msgId <= 0) return;
+        this.replyingToId = msgId;
+        this.replyingToSender = sender == null ? "" : sender;
+        this.replyingToPreview = ChatBubble.truncateUnicodeSafe(preview == null ? "[Tin nhắn]" : preview, 60);
+        if (replyBannerTitleLbl != null) {
+            replyBannerTitleLbl.setText("Trả lời " + this.replyingToSender);
+        }
+        if (replyBannerPreviewLbl != null) {
+            replyBannerPreviewLbl.setText(this.replyingToPreview);
+        }
+        if (replyBannerPanel != null) {
+            replyBannerPanel.setVisible(true);
+            replyBannerPanel.revalidate();
+        }
+        if (inputField != null) inputField.requestFocusInWindow();
+    }
+
+    private void clearReply() {
+        this.replyingToId = -1L;
+        this.replyingToSender = null;
+        this.replyingToPreview = null;
+        if (replyBannerPanel != null) {
+            replyBannerPanel.setVisible(false);
+            replyBannerPanel.revalidate();
+        }
+    }
+
+    private void scrollToMessage(long targetId) {
+        JPanel row = messageRowMap.get(targetId);
+        JComponent comp = messageComponentMap.get(targetId);
+        MessageFeedPanel feed = conversationFeeds.get(activeConversation);
+        if (row == null || feed == null) return;
+        SwingUtilities.invokeLater(() -> {
+            feed.scrollRectToVisible(row.getBounds());
+            if (comp instanceof ChatBubble cb) {
+                cb.setSearchHighlight(true, true);
+                javax.swing.Timer t = new javax.swing.Timer(1400, e -> cb.setSearchHighlight(false, false));
+                t.setRepeats(false);
+                t.start();
+            } else if (comp instanceof ChatFile cf) {
+                cf.setSearchHighlight(true, true);
+                javax.swing.Timer t = new javax.swing.Timer(1400, e -> cf.setSearchHighlight(false, false));
+                t.setRepeats(false);
+                t.start();
+            }
+        });
+    }
+
+    private void toggleChatSearchBar() {
+        if (chatSearchBar == null) return;
+        if (chatSearchBar.isVisible()) closeChatSearchBar();
+        else openChatSearchBar();
+    }
+
+    private void openChatSearchBar() {
+        if (chatSearchBar == null) return;
+        chatSearchBar.setVisible(true);
+        if (chatSearchBtn != null) {
+            chatSearchBtn.putClientProperty("activeState", true);
+            chatSearchBtn.repaint();
+        }
+        chatSearchBar.revalidate();
+        chatSearchField.requestFocusInWindow();
+        chatSearchField.selectAll();
+        runInChatSearch();
+    }
+
+    private void closeChatSearchBar() {
+        if (chatSearchBar == null) return;
+        chatSearchBar.setVisible(false);
+        if (chatSearchBtn != null) {
+            chatSearchBtn.putClientProperty("activeState", false);
+            chatSearchBtn.repaint();
+        }
+        clearAllSearchHighlights();
+    }
+
+    private void clearAllSearchHighlights() {
+        for (SearchableEntry e : currentSearchHits) {
+            setComponentHighlight(e.comp(), false, false);
+        }
+        currentSearchHits.clear();
+        currentSearchHitIdx = -1;
+        if (chatSearchCountLbl != null) chatSearchCountLbl.setText("0/0");
+    }
+
+    private void runInChatSearch() {
+        for (SearchableEntry e : currentSearchHits) {
+            setComponentHighlight(e.comp(), false, false);
+        }
+        currentSearchHits.clear();
+        currentSearchHitIdx = -1;
+
+        String q = (chatSearchField != null && chatSearchField.getText() != null)
+                ? chatSearchField.getText().trim().toLowerCase() : "";
+        if (q.isEmpty()) {
+            if (chatSearchCountLbl != null) chatSearchCountLbl.setText("0/0");
+            return;
+        }
+
+        List<SearchableEntry> entries = searchableMessages.getOrDefault(activeConversation, List.of());
+        for (SearchableEntry e : entries) {
+            if (e.text() != null && !e.text().isEmpty() && e.text().toLowerCase().contains(q)) {
+                currentSearchHits.add(e);
+            }
+        }
+        if (!currentSearchHits.isEmpty()) {
+            currentSearchHitIdx = currentSearchHits.size() - 1; // Bắt đầu từ tin nhắn khớp gần nhất
+            applySearchHitHighlights();
+        } else {
+            if (chatSearchCountLbl != null) chatSearchCountLbl.setText("0/0");
+        }
+    }
+
+    private void stepSearchMatch(int delta) {
+        if (currentSearchHits.isEmpty()) return;
+        int n = currentSearchHits.size();
+        currentSearchHitIdx = ((currentSearchHitIdx + delta) % n + n) % n;
+        applySearchHitHighlights();
+    }
+
+    private void applySearchHitHighlights() {
+        int n = currentSearchHits.size();
+        for (int i = 0; i < n; i++) {
+            setComponentHighlight(currentSearchHits.get(i).comp(), true, i == currentSearchHitIdx);
+        }
+        if (chatSearchCountLbl != null) {
+            chatSearchCountLbl.setText((currentSearchHitIdx + 1) + "/" + n);
+        }
+        if (currentSearchHitIdx >= 0 && currentSearchHitIdx < n) {
+            SearchableEntry active = currentSearchHits.get(currentSearchHitIdx);
+            MessageFeedPanel feed = conversationFeeds.get(activeConversation);
+            if (feed != null) {
+                SwingUtilities.invokeLater(() -> feed.scrollRectToVisible(active.row().getBounds()));
+            }
+        }
+    }
+
+    private static void setComponentHighlight(JComponent comp, boolean matched, boolean active) {
+        if (comp instanceof ChatBubble cb) cb.setSearchHighlight(matched, active);
+        else if (comp instanceof ChatFile cf) cf.setSearchHighlight(matched, active);
     }
 
     /**
@@ -1941,10 +2695,10 @@ public class ChatUI extends JFrame {
     }
 
     private void appendBlock(String convId, String sender, JComponent content, boolean isSelf) {
-        appendBlock(convId, sender, content, isSelf, -1L);
+        appendBlock(convId, sender, content, isSelf, -1L, "");
     }
 
-    private void appendBlock(String convId, String sender, JComponent content, boolean isSelf, long messageId) {
+    private void appendBlock(String convId, String sender, JComponent content, boolean isSelf, long messageId, String searchText) {
         MessageFeedPanel feed = conversationFeeds.computeIfAbsent(convId, k -> new MessageFeedPanel());
 
         String senderKey = isSelf ? "__SELF__" : sender;
@@ -1968,12 +2722,14 @@ public class ChatUI extends JFrame {
             avatarSlot.setOpaque(false);
             avatarSlot.setPreferredSize(new Dimension(36, 36));
             if (!sameAsPrevious) {
-                avatarSlot.add(new AvatarLabel(sender, false, 34), BorderLayout.NORTH);
+                String senderUsername = (GROUP_ID.equals(convId) || isRoomId(convId))
+                        ? displayToUsername.get(sender) : convId;
+                avatarSlot.add(new AvatarLabel(sender, false, 34, senderUsername), BorderLayout.NORTH);
             }
 
             JPanel bubbleStack = new JPanel(new BorderLayout(0, 2));
             bubbleStack.setOpaque(false);
-            if (GROUP_ID.equals(convId) && !sameAsPrevious) {
+            if ((GROUP_ID.equals(convId) || isRoomId(convId)) && !sameAsPrevious) {
                 JLabel senderLbl = new JLabel(sender);
                 senderLbl.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
                 senderLbl.setForeground(ChatColor.TEXT_SUB);
@@ -1988,9 +2744,17 @@ public class ChatUI extends JFrame {
         }
 
         content.putClientProperty("messageRow", messageRow);
+        content.putClientProperty("searchText", searchText);
         if (messageId > 0) {
             messageComponentMap.put(messageId, content);
             messageRowMap.put(messageId, messageRow);
+            if (isSelf) {
+                selfMessageIdsByConv.computeIfAbsent(convId, k -> new ArrayList<>()).add(messageId);
+            }
+            if (searchText != null && !searchText.isEmpty()) {
+                searchableMessages.computeIfAbsent(convId, k -> new ArrayList<>())
+                        .add(new SearchableEntry(messageId, messageRow, content, searchText));
+            }
         } else if (isSelf) {
             pendingSelfMessages.computeIfAbsent(convId, k -> new ArrayDeque<>()).addLast(content);
         }
@@ -2004,9 +2768,15 @@ public class ChatUI extends JFrame {
 
         if (convId.equals(activeConversation)) {
             scrollToBottom(convId);
+            if (!isSelf && messageId > 0) {
+                client.markConversationSeen(convId);
+            }
         } else if (!isSelf) {
             unreadCounts.merge(convId, 1, Integer::sum);
             if (convList != null) convList.repaint();
+            if (!mutedConvs.contains(convId) && isDisplayable()) {
+                Toolkit.getDefaultToolkit().beep();
+            }
         }
     }
 

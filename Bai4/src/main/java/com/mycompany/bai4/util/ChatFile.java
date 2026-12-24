@@ -20,7 +20,19 @@ public class ChatFile extends JPanel {
     private static final int ARC = 12;
     private static final int MAX_IMG_WIDTH  = 380;
     private static final int MAX_IMG_HEIGHT = 300;
+    private final boolean isSelf;
+    private final String fileName;
+    private final String timeLabel;
     private final MessageReactionBar reactionBar;
+    private boolean recalled;
+    private String deliveryStatus;
+    private boolean searchMatched = false;
+    private boolean searchActive  = false;
+    private JLabel statusLbl;
+    private JComponent highlightTarget;
+    private final Runnable onReplyAction;
+    private final Runnable onRecallAction;
+    private final Runnable onDeleteForMeAction;
 
     public ChatFile(String name, long size, File file, boolean isSelf) {
         this(name, size, file, isSelf, java.time.LocalTime.now()
@@ -40,10 +52,42 @@ public class ChatFile extends JPanel {
                     String selfUsername,
                     BiConsumer<Long, String> onReactionToggle,
                     String initialReactions) {
+        this(name, size, file, isSelf, timeLabel, messageId, selfUsername, onReactionToggle,
+                initialReactions, "", false, null, null, null);
+    }
+
+    public ChatFile(String name,
+                    long size,
+                    File file,
+                    boolean isSelf,
+                    String timeLabel,
+                    long messageId,
+                    String selfUsername,
+                    BiConsumer<Long, String> onReactionToggle,
+                    String initialReactions,
+                    String deliveryStatus,
+                    boolean recalled,
+                    Runnable onReplyAction,
+                    Runnable onRecallAction,
+                    Runnable onDeleteForMeAction) {
+        this.isSelf = isSelf;
+        this.fileName = name == null ? "" : name;
+        this.timeLabel = timeLabel == null ? "" : timeLabel;
+        this.recalled = recalled;
+        this.deliveryStatus = deliveryStatus == null ? "" : deliveryStatus;
+        this.onReplyAction = onReplyAction;
+        this.onRecallAction = onRecallAction;
+        this.onDeleteForMeAction = onDeleteForMeAction;
+
         setOpaque(false);
         setLayout(new BorderLayout(0, 0));
 
         this.reactionBar = new MessageReactionBar(messageId, isSelf, selfUsername, onReactionToggle);
+
+        if (recalled) {
+            buildRecalledCard();
+            return;
+        }
 
         if (isImageFile(name) && file != null && file.exists()) {
             buildImagePreview(name, file, isSelf, timeLabel);
@@ -64,7 +108,164 @@ public class ChatFile extends JPanel {
         return reactionBar.getMessageId();
     }
 
+    public boolean isRecalled() {
+        return recalled;
+    }
+
+    public String getFileName() {
+        return fileName;
+    }
+
+    public void updateDeliveryStatus(String status) {
+        if (status == null || status.isBlank() || recalled) return;
+        this.deliveryStatus = status;
+        if (statusLbl != null) {
+            statusLbl.setText(formatStatusText(status));
+            statusLbl.setForeground("seen".equals(status) ? ChatColor.ACCENT : ChatColor.TEXT_SUB);
+            revalidate();
+            repaint();
+        }
+    }
+
+    public void markRecalled() {
+        if (recalled) return;
+        recalled = true;
+        reactionBar.updateReactionsFromSummary("");
+        buildRecalledCard();
+        revalidate();
+        repaint();
+    }
+
+    public void setSearchHighlight(boolean matched, boolean activeMatch) {
+        this.searchMatched = matched;
+        this.searchActive = activeMatch;
+        if (highlightTarget != null) highlightTarget.repaint();
+        repaint();
+    }
+
+    private static String formatStatusText(String status) {
+        return switch (status) {
+            case "seen" -> "✓✓ Đã xem";
+            case "delivered" -> "✓✓ Đã nhận";
+            case "sent" -> "✓ Đã gửi";
+            default -> "";
+        };
+    }
+
+    private void buildRecalledCard() {
+        removeAll();
+        statusLbl = null;
+        highlightTarget = null;
+        setBorder(new EmptyBorder(1, 2, 4, 6));
+
+        JPanel recalledBody = new JPanel(new BorderLayout(0, 4)) {
+            @Override protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(new Color(0xF5F7FA));
+                g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, ARC, ARC);
+                g2.setColor(new Color(0xE2E8F0));
+                g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, ARC, ARC);
+                g2.dispose();
+                super.paintComponent(g);
+            }
+        };
+        recalledBody.setOpaque(false);
+        recalledBody.setBorder(new EmptyBorder(10, 14, 8, 20));
+        JLabel lbl = new JLabel("Tin nhắn đã được thu hồi");
+        lbl.setFont(new Font(Font.SANS_SERIF, Font.ITALIC, 13));
+        lbl.setForeground(ChatColor.TEXT_SUB);
+        lbl.setBorder(new EmptyBorder(0, 0, 0, 6));
+        recalledBody.add(lbl, BorderLayout.CENTER);
+        if (!timeLabel.isEmpty()) {
+            JLabel tLbl = new JLabel(timeLabel);
+            tLbl.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
+            tLbl.setForeground(ChatColor.TEXT_SUB);
+            recalledBody.add(tLbl, BorderLayout.SOUTH);
+        }
+        attachRightClickMenu(recalledBody);
+        attachRightClickMenu(lbl);
+        add(recalledBody, BorderLayout.CENTER);
+    }
+
+    private JLabel buildActionMenuBadge() {
+        final boolean[] hovered = {false};
+        JLabel btn = new JLabel("⋯", SwingConstants.CENTER) {
+            @Override protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(hovered[0] ? new Color(0xF0F7FF) : Color.WHITE);
+                g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, getHeight(), getHeight());
+                g2.setColor(hovered[0] ? ChatColor.ACCENT : new Color(0xD0D7DE));
+                g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, getHeight(), getHeight());
+                g2.dispose();
+                super.paintComponent(g);
+            }
+        };
+        btn.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 11));
+        btn.setForeground(new Color(0x64748B));
+        btn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        btn.setToolTipText("Tùy chọn tin nhắn");
+        btn.addMouseListener(new MouseAdapter() {
+            @Override public void mouseEntered(MouseEvent e) {
+                hovered[0] = true;
+                btn.setForeground(ChatColor.ACCENT);
+                btn.repaint();
+            }
+            @Override public void mouseExited(MouseEvent e) {
+                hovered[0] = false;
+                btn.setForeground(new Color(0x64748B));
+                btn.repaint();
+            }
+            @Override public void mousePressed(MouseEvent e) {
+                if (SwingUtilities.isLeftMouseButton(e)) {
+                    showContextMenu(btn, 0, btn.getHeight());
+                }
+            }
+        });
+        return btn;
+    }
+
+    private void attachRightClickMenu(Component comp) {
+        comp.addMouseListener(new MouseAdapter() {
+            @Override public void mousePressed(MouseEvent e) {
+                if (e.isPopupTrigger() || SwingUtilities.isRightMouseButton(e)) {
+                    showContextMenu(comp, e.getX(), e.getY());
+                }
+            }
+            @Override public void mouseReleased(MouseEvent e) {
+                if (e.isPopupTrigger()) {
+                    showContextMenu(comp, e.getX(), e.getY());
+                }
+            }
+        });
+    }
+
+    private void showContextMenu(Component invoker, int x, int y) {
+        if (getMessageId() <= 0) return;
+        JPopupMenu menu = new JPopupMenu();
+        if (!recalled && onReplyAction != null) {
+            JMenuItem replyItem = new JMenuItem("Trả lời");
+            replyItem.addActionListener(e -> onReplyAction.run());
+            menu.add(replyItem);
+        }
+        if (isSelf && !recalled && onRecallAction != null) {
+            JMenuItem recallItem = new JMenuItem("Thu hồi");
+            recallItem.addActionListener(e -> onRecallAction.run());
+            menu.add(recallItem);
+        }
+        if (onDeleteForMeAction != null) {
+            JMenuItem delItem = new JMenuItem("Xoá ở phía tôi");
+            delItem.addActionListener(e -> onDeleteForMeAction.run());
+            menu.add(delItem);
+        }
+        if (menu.getComponentCount() > 0) {
+            menu.show(invoker, x, y);
+        }
+    }
+
     public void updateReactions(String reactionSummary) {
+        if (recalled) return;
         reactionBar.updateReactionsFromSummary(reactionSummary);
         revalidate();
         repaint();
@@ -123,18 +324,25 @@ public class ChatFile extends JPanel {
             imgCanvas.addMouseListener(new MouseAdapter() {
                 @Override
                 public void mouseClicked(MouseEvent e) {
-                    openImageViewer(name, file, orig);
+                    if (SwingUtilities.isLeftMouseButton(e)) {
+                        openImageViewer(name, file, orig);
+                    }
                 }
             });
+            attachRightClickMenu(imgCanvas);
+            highlightTarget = imgCanvas;
 
             JLabel triggerBtn = reactionBar.getTriggerButton();
+            JLabel actionMenuBtn = buildActionMenuBadge();
 
             JLayeredPane layered = new JLayeredPane();
             imgCanvas.setBounds(0, 0, dw, dh);
             triggerBtn.setBounds(dw - 28, dh - 13, 24, 22);
+            actionMenuBtn.setBounds(dw - 54, dh - 13, 22, 22);
             layered.setPreferredSize(new Dimension(dw + 4, dh + 10));
             layered.add(imgCanvas, JLayeredPane.DEFAULT_LAYER);
             layered.add(triggerBtn, JLayeredPane.PALETTE_LAYER);
+            layered.add(actionMenuBtn, JLayeredPane.PALETTE_LAYER);
 
             reactionBar.attachHoverTargets(this, layered, imgCanvas);
 
@@ -145,24 +353,32 @@ public class ChatFile extends JPanel {
             bottomStack.setLayout(new BoxLayout(bottomStack, BoxLayout.Y_AXIS));
             bottomStack.add(reactionBar.getPillsWrapper());
 
-            if (timeLabel != null && !timeLabel.isEmpty()) {
-                JPanel timeRow = new JPanel(new FlowLayout(isSelf ? FlowLayout.RIGHT : FlowLayout.LEFT, 2, 2));
+            if ((timeLabel != null && !timeLabel.isEmpty()) || (isSelf && !deliveryStatus.isEmpty())) {
+                JPanel timeRow = new JPanel(new FlowLayout(isSelf ? FlowLayout.RIGHT : FlowLayout.LEFT, 4, 2));
                 timeRow.setOpaque(false);
-                JLabel timePill = new JLabel(timeLabel, SwingConstants.CENTER) {
-                    @Override
-                    protected void paintComponent(Graphics g) {
-                        Graphics2D g2 = (Graphics2D) g.create();
-                        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                        g2.setColor(new Color(0x9AA2AC));
-                        g2.fillRoundRect(0, 0, getWidth(), getHeight(), getHeight(), getHeight());
-                        g2.dispose();
-                        super.paintComponent(g);
-                    }
-                };
-                timePill.setFont(new Font("Segoe UI", Font.PLAIN, 10));
-                timePill.setForeground(Color.WHITE);
-                timePill.setBorder(new EmptyBorder(1, 8, 1, 8));
-                timeRow.add(timePill);
+                if (timeLabel != null && !timeLabel.isEmpty()) {
+                    JLabel timePill = new JLabel(timeLabel, SwingConstants.CENTER) {
+                        @Override
+                        protected void paintComponent(Graphics g) {
+                            Graphics2D g2 = (Graphics2D) g.create();
+                            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                            g2.setColor(new Color(0x9AA2AC));
+                            g2.fillRoundRect(0, 0, getWidth(), getHeight(), getHeight(), getHeight());
+                            g2.dispose();
+                            super.paintComponent(g);
+                        }
+                    };
+                    timePill.setFont(new Font("Segoe UI", Font.PLAIN, 10));
+                    timePill.setForeground(Color.WHITE);
+                    timePill.setBorder(new EmptyBorder(1, 8, 1, 8));
+                    timeRow.add(timePill);
+                }
+                if (isSelf && !deliveryStatus.isEmpty()) {
+                    statusLbl = new JLabel(formatStatusText(deliveryStatus));
+                    statusLbl.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 10));
+                    statusLbl.setForeground("seen".equals(deliveryStatus) ? ChatColor.ACCENT : ChatColor.TEXT_SUB);
+                    timeRow.add(statusLbl);
+                }
                 bottomStack.add(timeRow);
             }
             add(bottomStack, BorderLayout.SOUTH);
@@ -271,14 +487,22 @@ public class ChatFile extends JPanel {
             protected void paintComponent(Graphics g) {
                 Graphics2D g2 = (Graphics2D) g.create();
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setColor(isSelf ? ChatColor.BUBBLE_SELF : ChatColor.BUBBLE_OTHER);
+                Color fill = searchActive ? new Color(0xFEF3C7)
+                        : (searchMatched ? new Color(0xFEF9C3)
+                        : (isSelf ? ChatColor.BUBBLE_SELF : ChatColor.BUBBLE_OTHER));
+                Color border = searchActive ? new Color(0xF59E0B)
+                        : (searchMatched ? new Color(0xFACC15)
+                        : (isSelf ? new Color(0xB8DCFF) : ChatColor.BUBBLE_OTHER_BORDER));
+                g2.setColor(fill);
                 g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, ARC, ARC);
-                g2.setColor(isSelf ? new Color(0xB8DCFF) : ChatColor.BUBBLE_OTHER_BORDER);
+                g2.setColor(border);
+                if (searchActive) g2.setStroke(new BasicStroke(1.8f));
                 g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, ARC, ARC);
                 g2.dispose();
                 super.paintComponent(g);
             }
         };
+        highlightTarget = cardBody;
         cardBody.setOpaque(false);
         cardBody.setBorder(new EmptyBorder(12, 14, 10, 14));
         cardBody.setPreferredSize(new Dimension(345, 84));
@@ -301,23 +525,34 @@ public class ChatFile extends JPanel {
         sizeLbl.setForeground(ChatColor.TEXT_SUB);
 
         boolean existsOnDisk = file != null && file.exists();
-        JLabel statusLbl = new JLabel(existsOnDisk ? "Đã có trên máy" : "Đang tải...");
-        statusLbl.setFont(new Font("Segoe UI", Font.PLAIN, 12));
-        statusLbl.setForeground(existsOnDisk ? new Color(0x2EA043) : ChatColor.TEXT_SUB);
+        JLabel statusTextLbl = new JLabel(existsOnDisk ? "Đã có trên máy" : "Đang tải...");
+        statusTextLbl.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        statusTextLbl.setForeground(existsOnDisk ? new Color(0x2EA043) : ChatColor.TEXT_SUB);
 
         subRow.add(sizeLbl);
-        subRow.add(statusLbl);
+        subRow.add(statusTextLbl);
 
         infoPanel.add(nameLbl);
         infoPanel.add(Box.createVerticalStrut(4));
         infoPanel.add(subRow);
 
-        if (timeLabel != null && !timeLabel.isEmpty()) {
+        if ((timeLabel != null && !timeLabel.isEmpty()) || (isSelf && !deliveryStatus.isEmpty())) {
             infoPanel.add(Box.createVerticalStrut(4));
-            JLabel timeLbl = new JLabel(timeLabel);
-            timeLbl.setFont(new Font("Segoe UI", Font.PLAIN, 11));
-            timeLbl.setForeground(ChatColor.TEXT_SUB);
-            infoPanel.add(timeLbl);
+            JPanel footerRow = new JPanel(new BorderLayout(8, 0));
+            footerRow.setOpaque(false);
+            if (timeLabel != null && !timeLabel.isEmpty()) {
+                JLabel timeLbl = new JLabel(timeLabel);
+                timeLbl.setFont(new Font("Segoe UI", Font.PLAIN, 11));
+                timeLbl.setForeground(ChatColor.TEXT_SUB);
+                footerRow.add(timeLbl, BorderLayout.WEST);
+            }
+            if (isSelf && !deliveryStatus.isEmpty()) {
+                statusLbl = new JLabel(formatStatusText(deliveryStatus));
+                statusLbl.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
+                statusLbl.setForeground("seen".equals(deliveryStatus) ? ChatColor.ACCENT : ChatColor.TEXT_SUB);
+                footerRow.add(statusLbl, BorderLayout.EAST);
+            }
+            infoPanel.add(footerRow);
         }
 
         JPanel actionBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 8));
@@ -352,6 +587,9 @@ public class ChatFile extends JPanel {
             fileBadge.addMouseListener(openCardListener);
             infoPanel.addMouseListener(openCardListener);
         }
+        attachRightClickMenu(cardBody);
+        attachRightClickMenu(fileBadge);
+        attachRightClickMenu(infoPanel);
 
         actionBtns.add(folderBtn);
         actionBtns.add(openBtn);
@@ -361,15 +599,18 @@ public class ChatFile extends JPanel {
         cardBody.add(actionBtns, BorderLayout.EAST);
 
         JLabel triggerBtn = reactionBar.getTriggerButton();
+        JLabel actionMenuBtn = buildActionMenuBadge();
 
         JLayeredPane layered = new JLayeredPane();
         int w = 345, h = 84;
         cardBody.setBounds(0, 0, w, h);
         triggerBtn.setBounds(w - 28, h - 12, 24, 22);
+        actionMenuBtn.setBounds(w - 54, h - 12, 22, 22);
 
         layered.setPreferredSize(new Dimension(w + 4, h + 10));
         layered.add(cardBody, JLayeredPane.DEFAULT_LAYER);
         layered.add(triggerBtn, JLayeredPane.PALETTE_LAYER);
+        layered.add(actionMenuBtn, JLayeredPane.PALETTE_LAYER);
 
         reactionBar.attachHoverTargets(this, layered, cardBody, fileBadge, infoPanel);
 

@@ -6,6 +6,10 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.sql.*;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 public class UserStore {
 
@@ -72,6 +76,76 @@ public class UserStore {
             System.err.println("[UserStore] Lỗi lấy display name: " + e.getMessage());
         }
         return username;
+    }
+
+    /**
+     * Cập nhật ảnh đại diện (Base64 PNG) cho người dùng.
+     */
+    public boolean updateAvatar(String username, String avatarBase64) {
+        if (username == null || username.isBlank()) return false;
+        String sql = "UPDATE users SET avatar_base64 = ? WHERE username = ?";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, avatarBase64);
+            ps.setString(2, username);
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            System.err.println("[UserStore] Lỗi cập nhật avatar: " + e.getMessage());
+        }
+        return false;
+    }
+
+    /**
+     * Lấy ảnh đại diện (Base64) của một người dùng.
+     */
+    public String getAvatar(String username) {
+        String sql = "SELECT avatar_base64 FROM users WHERE username = ?";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, username);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) return rs.getString("avatar_base64");
+            }
+        } catch (SQLException e) {
+            System.err.println("[UserStore] Lỗi lấy avatar: " + e.getMessage());
+        }
+        return null;
+    }
+
+    /**
+     * Lấy toàn bộ ảnh đại diện đã lưu (username -> avatarBase64).
+     */
+    public Map<String, String> getAllAvatars() {
+        Map<String, String> map = new LinkedHashMap<>();
+        String sql = "SELECT username, avatar_base64 FROM users WHERE avatar_base64 IS NOT NULL AND avatar_base64 <> ''";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                map.put(rs.getString("username"), rs.getString("avatar_base64"));
+            }
+        } catch (SQLException e) {
+            System.err.println("[UserStore] Lỗi tải danh sách avatar: " + e.getMessage());
+        }
+        return map;
+    }
+
+    /**
+     * Lấy toàn bộ danh sách tài khoản đã đăng ký: {displayName, username}.
+     */
+    public List<String[]> getAllUsers() {
+        List<String[]> list = new ArrayList<>();
+        String sql = "SELECT display_name, username FROM users ORDER BY display_name ASC, username ASC";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                list.add(new String[]{rs.getString("display_name"), rs.getString("username")});
+            }
+        } catch (SQLException e) {
+            System.err.println("[UserStore] Lỗi tải danh sách người dùng: " + e.getMessage());
+        }
+        return list;
     }
 
     /**

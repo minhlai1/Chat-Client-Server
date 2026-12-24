@@ -7,6 +7,7 @@ import com.mycompany.bai4.ui.LoginDialog;
 import com.mycompany.bai4.ui.RegisterDialog;
 import com.mycompany.bai4.server.ChatServer;
 
+import javax.imageio.ImageIO;
 import javax.swing.*;
 import java.awt.image.BufferedImage;
 import java.io.*;
@@ -184,6 +185,51 @@ public class ChatClient {
         sendLine("PM:" + username + ":" + toUsername + ":" + text);
     }
 
+    public void sendRoomMessage(String roomKey, String text) {
+        sendLine("ROOM_MSG:" + roomKey + ":" + text);
+    }
+
+    public void sendReplyMessage(String convTarget, long replyToId, String replySender, String replyPreview, String text) {
+        sendLine("REPLY_MSG:" + convTarget + ":" + replyToId + ":" + b64Enc(replySender) + ":"
+                + b64Enc(replyPreview) + ":" + text);
+    }
+
+    public void recallMessage(long messageId) {
+        if (messageId > 0) sendLine("RECALL:" + messageId);
+    }
+
+    public void deleteMessageForMe(long messageId) {
+        if (messageId > 0) sendLine("DELETE_FOR_ME:" + messageId);
+    }
+
+    public void createRoom(String roomName, List<String> members) {
+        if (roomName == null || roomName.isBlank()) return;
+        String csv = (members == null) ? "" : String.join(",", members);
+        sendLine("CREATE_ROOM:" + b64Enc(roomName.trim()) + ":" + csv);
+    }
+
+    public void requestAllUsers() {
+        sendLine("GET_ALL_USERS");
+    }
+
+    public void markConversationSeen(String convId) {
+        if (convId != null && !convId.isBlank()) {
+            sendLine("MARK_SEEN:" + convId);
+        }
+    }
+
+    public void updateAvatar(String base64Png) {
+        if (base64Png != null && !base64Png.isBlank()) {
+            sendLine("SET_AVATAR:" + base64Png);
+        }
+    }
+
+    public void updateConversationPref(String convId, boolean pinned, boolean muted) {
+        if (convId != null && !convId.isBlank()) {
+            sendLine("SET_CONV_PREF:" + convId + ":" + (pinned ? "1" : "0") + ":" + (muted ? "1" : "0"));
+        }
+    }
+
     public void sendReaction(long messageId, String emoji) {
         if (messageId > 0 && emoji != null && !emoji.isEmpty()) {
             sendLine("REACT:" + messageId + ":" + emoji);
@@ -192,6 +238,24 @@ public class ChatClient {
 
     public void requestPrivateHistory(String withUsername) {
         sendLine("GET_PM_HISTORY:" + withUsername);
+    }
+
+    public void requestRoomHistory(String roomKey) {
+        sendLine("GET_ROOM_HISTORY:" + roomKey);
+    }
+
+    private static String b64Enc(String s) {
+        if (s == null || s.isEmpty()) return "";
+        return Base64.getEncoder().encodeToString(s.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String b64Dec(String b64) {
+        if (b64 == null || b64.isEmpty()) return "";
+        try {
+            return new String(Base64.getDecoder().decode(b64), StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     public void sendFile(File file, String toUsername) {
@@ -512,6 +576,156 @@ public class ChatClient {
                 SwingUtilities.invokeLater(() -> window.updateMessageReactions(convId, msgId, summary));
             }
 
+        } else if (line.startsWith("ROOM_MSG_ID:")) {
+            // ROOM_MSG_ID:<roomKey>:<msgId>:<fromUser>:<fromDN>:<text>
+            String[] p = line.split(":", 6);
+            if (p.length == 6) {
+                String roomKey  = p[1];
+                long msgId      = parseLongSafe(p[2]);
+                String fromUser = p[3];
+                String fromDN   = p[4];
+                String text     = p[5];
+                boolean isSelf  = fromUser.equals(this.username);
+                String now      = java.time.LocalTime.now()
+                        .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
+                SwingUtilities.invokeLater(() ->
+                        window.appendMessage(roomKey, isSelf ? displayName : fromDN, text, isSelf, now, msgId, ""));
+            }
+
+        } else if (line.startsWith("REPLY_FWD:")) {
+            // REPLY_FWD:<convKey>:<msgId>:<fromUser>:<fromDN>:<replyToId>:<b64ReplySender>:<b64ReplyPreview>:<text>
+            String[] p = line.split(":", 9);
+            if (p.length == 9) {
+                String convKey      = p[1];
+                long msgId          = parseLongSafe(p[2]);
+                String fromUser     = p[3];
+                String fromDN       = p[4];
+                long replyToId      = parseLongSafe(p[5]);
+                String replySender  = b64Dec(p[6]);
+                String replyPreview = b64Dec(p[7]);
+                String text         = p[8];
+                boolean isSelf      = fromUser.equals(this.username);
+                String convId       = "GROUP".equals(convKey) ? ChatUI.GROUP_ID : convKey;
+                String label        = isSelf ? displayName : fromDN;
+                String now          = java.time.LocalTime.now()
+                        .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
+                SwingUtilities.invokeLater(() ->
+                        window.appendMessage(convId, label, text, isSelf, now, msgId, "",
+                                false, replyToId, replySender, replyPreview, "delivered"));
+            }
+
+        } else if (line.startsWith("MSG_RECALLED:")) {
+            String[] p = line.split(":", 3);
+            if (p.length == 3) {
+                String convId = "GROUP".equals(p[1]) ? ChatUI.GROUP_ID : p[1];
+                long msgId = parseLongSafe(p[2]);
+                SwingUtilities.invokeLater(() -> window.onMessageRecalled(convId, msgId));
+            }
+
+        } else if (line.startsWith("MSG_DELETED:")) {
+            String[] p = line.split(":", 3);
+            if (p.length == 3) {
+                String convId = "GROUP".equals(p[1]) ? ChatUI.GROUP_ID : p[1];
+                long msgId = parseLongSafe(p[2]);
+                SwingUtilities.invokeLater(() -> window.onMessageDeletedForMe(convId, msgId));
+            }
+
+        } else if (line.startsWith("MSG_STATUS:")) {
+            String[] p = line.split(":", 4);
+            if (p.length == 4) {
+                String convId = "GROUP".equals(p[1]) ? ChatUI.GROUP_ID : p[1];
+                long msgId    = parseLongSafe(p[2]);
+                String status = p[3].trim();
+                SwingUtilities.invokeLater(() -> window.updateMessageDeliveryStatus(convId, msgId, status));
+            }
+
+        } else if (line.startsWith("CONV_SEEN:")) {
+            String[] p = line.split(":", 4);
+            if (p.length == 4) {
+                String convId = "GROUP".equals(p[1]) ? ChatUI.GROUP_ID : p[1];
+                long maxId    = parseLongSafe(p[3]);
+                SwingUtilities.invokeLater(() -> window.markOwnMessagesSeenUpTo(convId, maxId));
+            }
+
+        } else if (line.startsWith("ROOMS_LIST:")) {
+            String payload = line.substring(11);
+            List<String[]> rooms = new ArrayList<>();
+            if (!payload.isEmpty()) {
+                for (String item : payload.split(";")) {
+                    String[] parts = item.split("\\|", 3);
+                    if (parts.length == 3) {
+                        rooms.add(new String[]{parts[0], b64Dec(parts[1]), parts[2]});
+                    }
+                }
+            }
+            SwingUtilities.invokeLater(() -> window.updateRoomsList(rooms));
+
+        } else if (line.startsWith("ROOM_CREATED:")) {
+            String[] p = line.split(":", 4);
+            if (p.length == 4) {
+                String roomKey = p[1];
+                String roomName = b64Dec(p[2]);
+                List<String> members = new ArrayList<>();
+                for (String m : p[3].split(",")) {
+                    if (!m.trim().isEmpty()) members.add(m.trim());
+                }
+                SwingUtilities.invokeLater(() -> window.addOrUpdateRoom(roomKey, roomName, members));
+            }
+
+        } else if (line.startsWith("LAST_ROOM_PREVIEW:")) {
+            String[] p = line.split(":", 6);
+            if (p.length == 6) {
+                String roomKey   = p[1];
+                String fromUser  = p[2];
+                String fromDN    = p[3];
+                String sentAt    = p[4];
+                String content   = p[5];
+                boolean isSelf   = fromUser.equals(this.username);
+                String senderLbl = isSelf ? displayName : fromDN;
+                String timeOnly  = sentAt.contains(" ") ? sentAt.split(" ")[0].replace(".", ":") : sentAt;
+                SwingUtilities.invokeLater(() ->
+                        window.updateConversationPreview(roomKey, senderLbl, content, isSelf, timeOnly));
+            }
+
+        } else if (line.startsWith("ALL_USERS:")) {
+            String payload = line.substring(10);
+            List<String[]> users = new ArrayList<>();
+            if (!payload.isEmpty()) {
+                for (String entry : payload.split(",")) {
+                    String[] parts = entry.split("\\|", 2);
+                    if (parts.length == 2) {
+                        users.add(new String[]{parts[0], parts[1]});
+                        userDisplayMap.put(parts[1], parts[0]);
+                    }
+                }
+            }
+            SwingUtilities.invokeLater(() -> window.updateAllUsers(users));
+
+        } else if (line.startsWith("AVATAR_UPDATE:")) {
+            String[] p = line.split(":", 3);
+            if (p.length == 3) {
+                String targetUser = p[1].trim();
+                String b64        = p[2].trim();
+                try {
+                    byte[] bytes = Base64.getDecoder().decode(b64);
+                    BufferedImage img = ImageIO.read(new ByteArrayInputStream(bytes));
+                    if (img != null) {
+                        SwingUtilities.invokeLater(() -> window.updateUserAvatar(targetUser, img));
+                    }
+                } catch (Exception ignored) {}
+            }
+
+        } else if (line.startsWith("CONV_PREFS:")) {
+            String payload = line.substring(11);
+            List<String[]> prefs = new ArrayList<>();
+            if (!payload.isEmpty()) {
+                for (String entry : payload.split(";")) {
+                    String[] parts = entry.split("\\|", 3);
+                    if (parts.length == 3) prefs.add(parts);
+                }
+            }
+            SwingUtilities.invokeLater(() -> window.applyConvPrefs(prefs));
+
         } else if (line.startsWith("SERVER:")) {
             String msg = line.substring(7);
             SwingUtilities.invokeLater(() -> window.appendSystem(ChatUI.GROUP_ID, msg));
@@ -529,6 +743,41 @@ public class ChatClient {
                 String timeOnly  = sentAt.contains(" ") ? sentAt.split(" ")[0].replace(".", ":") : sentAt;
                 SwingUtilities.invokeLater(() ->
                         window.updateConversationPreview(otherUser, senderLbl, content, isSelf, timeOnly));
+            }
+
+        } else if (line.startsWith("HISTORY_MSG_V3:")) {
+            // HISTORY_MSG_V3:<convKey>:<id>:<fromUser>:<fromDN>:<sentAt>:<status>:<recalled>:<replyToId>:<b64ReplySender>:<b64ReplyPreview>:<reactions>:<content>
+            String[] p = line.split(":", 13);
+            if (p.length == 13) {
+                String convKey      = p[1];
+                long msgId          = parseLongSafe(p[2]);
+                String fromUser     = p[3];
+                String fromDN       = p[4];
+                String sentAt       = p[5];
+                String status       = p[6];
+                boolean recalled    = "1".equals(p[7]);
+                long replyToId      = parseLongSafe(p[8]);
+                String replySender  = b64Dec(p[9]);
+                String replyPreview = b64Dec(p[10]);
+                String reactions    = p[11];
+                String content      = p[12];
+                boolean isSelf      = fromUser.equals(this.username);
+                String convId       = "GROUP".equals(convKey) ? ChatUI.GROUP_ID : convKey;
+                String label        = isSelf ? displayName : fromDN;
+
+                if (!recalled && content.startsWith("[FILE_DATA]:")) {
+                    String[] fp = content.split(":", 3);
+                    if (fp.length == 3) {
+                        String fileName = fp[1];
+                        String b64      = fp[2];
+                        restoreHistoryFile(convId, label, fileName, b64, isSelf, sentAt, msgId, reactions, status, false);
+                    }
+                } else {
+                    String finalContent = recalled ? "[RECALLED]" : content;
+                    SwingUtilities.invokeLater(() ->
+                            window.appendMessage(convId, label, finalContent, isSelf, sentAt, msgId, reactions,
+                                    recalled, replyToId, replySender, replyPreview, status));
+                }
             }
 
         } else if (line.startsWith("HISTORY_MSG_V2:")) {
@@ -609,7 +858,8 @@ public class ChatClient {
                 long msgId      = parseLongSafe(p[1]);
                 String fromUser = p[2];
                 String toUser   = p[3];
-                String convId   = "ALL".equalsIgnoreCase(toUser) ? ChatUI.GROUP_ID : fromUser;
+                String convId   = "ALL".equalsIgnoreCase(toUser) ? ChatUI.GROUP_ID
+                        : (toUser.startsWith("ROOM_") ? toUser : fromUser);
                 boolean isSelf  = fromUser.equals(this.username);
                 receiveFile(convId, fromUser, p[4], p[5], isSelf, msgId);
             }
@@ -619,7 +869,8 @@ public class ChatClient {
             if (p.length == 5) {
                 String fromUser = p[1];
                 String toUser   = p[2];
-                String convId   = "ALL".equalsIgnoreCase(toUser) ? ChatUI.GROUP_ID : fromUser;
+                String convId   = "ALL".equalsIgnoreCase(toUser) ? ChatUI.GROUP_ID
+                        : (toUser.startsWith("ROOM_") ? toUser : fromUser);
                 boolean isSelf  = fromUser.equals(this.username);
                 receiveFile(convId, fromUser, p[3], p[4], isSelf, -1L);
             }
@@ -769,6 +1020,12 @@ public class ChatClient {
 
     private void restoreHistoryFile(String convId, String senderLabel, String name, String b64,
                                     boolean isSelf, String sentAt, long msgId, String reactions) {
+        restoreHistoryFile(convId, senderLabel, name, b64, isSelf, sentAt, msgId, reactions, "sent", false);
+    }
+
+    private void restoreHistoryFile(String convId, String senderLabel, String name, String b64,
+                                    boolean isSelf, String sentAt, long msgId, String reactions,
+                                    String status, boolean recalled) {
         try {
             byte[] bytes = Base64.getDecoder().decode(b64);
             File   out   = new File(downloadDir, name);
@@ -777,7 +1034,8 @@ public class ChatClient {
             }
             String timeOnly = sentAt.contains(" ") ? sentAt.split(" ")[0].replace(".", ":") : sentAt;
             SwingUtilities.invokeLater(() ->
-                    window.appendFileCard(convId, senderLabel, out.getName(), out.length(), out, isSelf, timeOnly, msgId, reactions));
+                    window.appendFileCard(convId, senderLabel, out.getName(), out.length(), out,
+                            isSelf, timeOnly, msgId, reactions, status, recalled));
         } catch (Exception ignored) {}
     }
 

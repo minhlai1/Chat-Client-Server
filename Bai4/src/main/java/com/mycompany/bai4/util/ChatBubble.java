@@ -5,17 +5,38 @@ import com.mycompany.bai4.ui.MessageReactionBar;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 public class ChatBubble extends JPanel {
 
     private static final int ARC = 12;
     private static final int MAX_WIDTH = 420;
     private final boolean isSelf;
+    private final String rawText;
+    private final String timeLabel;
     private final MessageReactionBar reactionBar;
+
+    private boolean recalled;
+    private String deliveryStatus;
+    private boolean searchMatched = false;
+    private boolean searchActive  = false;
+
+    private JPanel bubbleBody;
+    private JLayeredPane layered;
+    private JLabel triggerBtn;
+    private JLabel actionMenuBtn;
+    private JLabel statusLbl;
+
+    private final Runnable onReplyAction;
+    private final Runnable onRecallAction;
+    private final Runnable onDeleteForMeAction;
+    private final Consumer<Long> onJumpToReply;
 
     public ChatBubble(String text, boolean isSelf) {
         this(text, isSelf, "", -1L, "", null, "");
@@ -32,19 +53,66 @@ public class ChatBubble extends JPanel {
                       String selfUsername,
                       BiConsumer<Long, String> onReactionToggle,
                       String initialReactions) {
+        this(text, isSelf, timeLabel, messageId, selfUsername, onReactionToggle, initialReactions,
+                false, -1L, null, null, "", null, null, null, null);
+    }
+
+    public ChatBubble(String text,
+                      boolean isSelf,
+                      String timeLabel,
+                      long messageId,
+                      String selfUsername,
+                      BiConsumer<Long, String> onReactionToggle,
+                      String initialReactions,
+                      boolean recalled,
+                      long replyToId,
+                      String replySender,
+                      String replyPreview,
+                      String deliveryStatus,
+                      Runnable onReplyAction,
+                      Runnable onRecallAction,
+                      Runnable onDeleteForMeAction,
+                      Consumer<Long> onJumpToReply) {
         this.isSelf = isSelf;
+        this.rawText = text == null ? "" : text;
+        this.timeLabel = timeLabel == null ? "" : timeLabel;
+        this.recalled = recalled;
+        this.deliveryStatus = deliveryStatus == null ? "" : deliveryStatus;
+        this.onReplyAction = onReplyAction;
+        this.onRecallAction = onRecallAction;
+        this.onDeleteForMeAction = onDeleteForMeAction;
+        this.onJumpToReply = onJumpToReply;
+
         setOpaque(false);
         setLayout(new BorderLayout(0, 0));
         setBorder(new EmptyBorder(1, 2, 4, 6));
 
-        JPanel bubbleBody = new JPanel(new BorderLayout(0, 4)) {
+        bubbleBody = new JPanel(new BorderLayout(0, 4)) {
             @Override
             protected void paintComponent(Graphics g) {
                 Graphics2D g2 = (Graphics2D) g.create();
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setColor(isSelf ? ChatColor.BUBBLE_SELF : ChatColor.BUBBLE_OTHER);
+                Color fill;
+                Color border;
+                if (searchActive) {
+                    fill = new Color(0xFEF3C7);
+                    border = new Color(0xF59E0B);
+                } else if (searchMatched) {
+                    fill = new Color(0xFEF9C3);
+                    border = new Color(0xFACC15);
+                } else if (ChatBubble.this.recalled) {
+                    fill = new Color(0xF5F7FA);
+                    border = new Color(0xE2E8F0);
+                } else {
+                    fill = isSelf ? ChatColor.BUBBLE_SELF : ChatColor.BUBBLE_OTHER;
+                    border = isSelf ? new Color(0xB8DCFF) : ChatColor.BUBBLE_OTHER_BORDER;
+                }
+                g2.setColor(fill);
                 g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, ARC, ARC);
-                g2.setColor(isSelf ? new Color(0xB8DCFF) : ChatColor.BUBBLE_OTHER_BORDER);
+                g2.setColor(border);
+                if (searchActive) {
+                    g2.setStroke(new BasicStroke(1.8f));
+                }
                 g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, ARC, ARC);
                 g2.dispose();
                 super.paintComponent(g);
@@ -53,50 +121,20 @@ public class ChatBubble extends JPanel {
         bubbleBody.setOpaque(false);
         bubbleBody.setBorder(new EmptyBorder(10, 14, 8, 14));
 
-        Font msgFont = pickEmojiCapableFont(14);
-        Color fgColor = isSelf ? ChatColor.BUBBLE_SELF_TEXT : ChatColor.BUBBLE_OTHER_TEXT;
-
-        List<EmojiManager.TextSegment> segments = EmojiManager.tokenizeMessage(text);
-        int emojiOnlyCount = EmojiManager.countEmojisIfEmojiOnly(segments);
-        int emojiPixelSize;
-        if (emojiOnlyCount >= 1 && emojiOnlyCount <= 3) {
-            emojiPixelSize = 34; // 1-3 Emoji riêng lẻ -> hiển thị cỡ lớn (Jumbo)
-        } else if (emojiOnlyCount > 3) {
-            emojiPixelSize = 24; // Từ 4 Emoji riêng lẻ trở lên -> hiển thị cân đối thành hàng
-        } else {
-            emojiPixelSize = 20; // Kết hợp văn bản + Emoji -> khớp chiều cao chữ 14pt
-        }
-
-        InlineMessagePanel messageContent = new InlineMessagePanel(
-                segments, msgFont, fgColor, MAX_WIDTH, emojiPixelSize);
-
-        bubbleBody.add(messageContent, BorderLayout.CENTER);
-
-        if (timeLabel != null && !timeLabel.isEmpty()) {
-            JLabel timeLbl = new JLabel(timeLabel);
-            timeLbl.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
-            timeLbl.setForeground(ChatColor.TEXT_SUB);
-            bubbleBody.add(timeLbl, BorderLayout.SOUTH);
-        }
-
         reactionBar = new MessageReactionBar(messageId, isSelf, selfUsername, onReactionToggle);
-        JLabel triggerBtn = reactionBar.getTriggerButton();
+        triggerBtn = reactionBar.getTriggerButton();
+        actionMenuBtn = buildActionMenuBadge();
 
-        JLayeredPane layered = new JLayeredPane();
-        Dimension bodySize = bubbleBody.getPreferredSize();
-        int w = Math.max(bodySize.width, 74);
-        int h = bodySize.height;
+        layered = new JLayeredPane();
 
-        bubbleBody.setBounds(0, 0, w, h);
-        triggerBtn.setBounds(w - 26, h - 13, 24, 22);
-
-        layered.setPreferredSize(new Dimension(w + 4, h + 10));
-        layered.add(bubbleBody, JLayeredPane.DEFAULT_LAYER);
-        layered.add(triggerBtn, JLayeredPane.PALETTE_LAYER);
-
-        reactionBar.attachHoverTargets(this, layered, bubbleBody, messageContent);
-        if (initialReactions != null && !initialReactions.isEmpty()) {
-            reactionBar.updateReactionsFromSummary(initialReactions);
+        if (recalled || "[RECALLED]".equals(this.rawText)) {
+            this.recalled = true;
+            buildRecalledContent();
+        } else {
+            buildNormalContent(this.rawText, replyToId, replySender, replyPreview);
+            if (initialReactions != null && !initialReactions.isEmpty()) {
+                reactionBar.updateReactionsFromSummary(initialReactions);
+            }
         }
 
         JPanel bubbleAlignWrap = new JPanel(new FlowLayout(isSelf ? FlowLayout.RIGHT : FlowLayout.LEFT, 0, 0));
@@ -107,6 +145,243 @@ public class ChatBubble extends JPanel {
         add(reactionBar.getPillsWrapper(), BorderLayout.SOUTH);
     }
 
+    private void buildNormalContent(String text, long replyToId, String replySender, String replyPreview) {
+        bubbleBody.removeAll();
+        layered.removeAll();
+
+        if (replyToId > 0 && replySender != null && !replySender.isBlank()) {
+            JPanel quoteBox = buildQuotePanel(replyToId, replySender, replyPreview);
+            bubbleBody.add(quoteBox, BorderLayout.NORTH);
+        }
+
+        Font msgFont = pickEmojiCapableFont(14);
+        Color fgColor = isSelf ? ChatColor.BUBBLE_SELF_TEXT : ChatColor.BUBBLE_OTHER_TEXT;
+
+        List<EmojiManager.TextSegment> segments = EmojiManager.tokenizeMessage(text);
+        int emojiOnlyCount = EmojiManager.countEmojisIfEmojiOnly(segments);
+        int emojiPixelSize;
+        if (emojiOnlyCount >= 1 && emojiOnlyCount <= 3) {
+            emojiPixelSize = 34;
+        } else if (emojiOnlyCount > 3) {
+            emojiPixelSize = 24;
+        } else {
+            emojiPixelSize = 20;
+        }
+
+        InlineMessagePanel messageContent = new InlineMessagePanel(
+                segments, msgFont, fgColor, MAX_WIDTH, emojiPixelSize);
+        bubbleBody.add(messageContent, BorderLayout.CENTER);
+
+        JPanel footer = buildFooterPanel();
+        if (footer != null) {
+            bubbleBody.add(footer, BorderLayout.SOUTH);
+        }
+
+        attachContextMenu(bubbleBody);
+        attachContextMenu(messageContent);
+
+        relayoutLayered(true);
+        reactionBar.attachHoverTargets(this, layered, bubbleBody, messageContent);
+    }
+
+    private JPanel buildQuotePanel(long replyToId, String replySender, String replyPreview) {
+        String safePreview = truncateUnicodeSafe(
+                replyPreview == null || replyPreview.isBlank() ? "[Tin nhắn]" : replyPreview, 42);
+        JPanel quote = new JPanel(new BorderLayout(0, 2)) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(isSelf ? new Color(0xC8E3FF) : new Color(0xF1F5F9));
+                g2.fillRoundRect(0, 0, getWidth(), getHeight(), 8, 8);
+                g2.setColor(ChatColor.ACCENT);
+                g2.fillRoundRect(0, 0, 3, getHeight(), 3, 3);
+                g2.dispose();
+            }
+        };
+        quote.setOpaque(false);
+        quote.setBorder(new EmptyBorder(5, 10, 5, 8));
+        quote.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+
+        JLabel senderLbl = new JLabel(replySender);
+        senderLbl.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 11));
+        senderLbl.setForeground(ChatColor.ACCENT);
+
+        JLabel previewLbl = new JLabel(safePreview);
+        previewLbl.setFont(pickEmojiCapableFont(11));
+        previewLbl.setForeground(ChatColor.TEXT_SUB);
+
+        quote.add(senderLbl, BorderLayout.NORTH);
+        quote.add(previewLbl, BorderLayout.SOUTH);
+
+        quote.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (SwingUtilities.isLeftMouseButton(e) && onJumpToReply != null) {
+                    onJumpToReply.accept(replyToId);
+                } else if (SwingUtilities.isRightMouseButton(e)) {
+                    showContextPopup(quote, e.getX(), e.getY());
+                }
+            }
+        });
+        return quote;
+    }
+
+    private JPanel buildFooterPanel() {
+        boolean hasTime = !timeLabel.isEmpty();
+        boolean hasStatus = isSelf && !recalled && !deliveryStatus.isEmpty();
+        if (!hasTime && !hasStatus) return null;
+
+        JPanel footer = new JPanel(new BorderLayout(10, 0));
+        footer.setOpaque(false);
+
+        if (hasTime) {
+            JLabel timeLbl = new JLabel(timeLabel);
+            timeLbl.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
+            timeLbl.setForeground(ChatColor.TEXT_SUB);
+            footer.add(timeLbl, BorderLayout.WEST);
+        }
+
+        if (hasStatus) {
+            statusLbl = new JLabel(formatStatusText(deliveryStatus));
+            statusLbl.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
+            statusLbl.setForeground("seen".equals(deliveryStatus) ? ChatColor.ACCENT : ChatColor.TEXT_SUB);
+            footer.add(statusLbl, BorderLayout.EAST);
+        } else {
+            statusLbl = null;
+        }
+        return footer;
+    }
+
+    private static String formatStatusText(String status) {
+        return switch (status) {
+            case "seen" -> "✓✓ Đã xem";
+            case "delivered" -> "✓✓ Đã nhận";
+            case "sent" -> "✓ Đã gửi";
+            default -> "";
+        };
+    }
+
+    private void buildRecalledContent() {
+        bubbleBody.removeAll();
+        layered.removeAll();
+        statusLbl = null;
+
+        JLabel recalledLbl = new JLabel("Tin nhắn đã được thu hồi");
+        recalledLbl.setFont(new Font(Font.SANS_SERIF, Font.ITALIC, 13));
+        recalledLbl.setForeground(ChatColor.TEXT_SUB);
+        recalledLbl.setBorder(new EmptyBorder(0, 0, 0, 6));
+        bubbleBody.add(recalledLbl, BorderLayout.CENTER);
+
+        JPanel footer = buildFooterPanel();
+        if (footer != null) {
+            bubbleBody.add(footer, BorderLayout.SOUTH);
+        }
+        attachContextMenu(bubbleBody);
+        attachContextMenu(recalledLbl);
+        reactionBar.updateReactionsFromSummary("");
+        relayoutLayered(false);
+    }
+
+    private void relayoutLayered(boolean showReactionTrigger) {
+        layered.removeAll();
+        Dimension bodySize = bubbleBody.getPreferredSize();
+        int minW = showReactionTrigger ? 88 : 74;
+        int w = Math.max(bodySize.width, minW);
+        int h = bodySize.height;
+
+        bubbleBody.setBounds(0, 0, w, h);
+        layered.setPreferredSize(new Dimension(w + 6, h + 12));
+        layered.add(bubbleBody, JLayeredPane.DEFAULT_LAYER);
+
+        if (showReactionTrigger) {
+            triggerBtn.setBounds(w - 26, h - 13, 24, 22);
+            actionMenuBtn.setBounds(w - 52, h - 13, 22, 22);
+            layered.add(triggerBtn, JLayeredPane.PALETTE_LAYER);
+            layered.add(actionMenuBtn, JLayeredPane.PALETTE_LAYER);
+        } else {
+            actionMenuBtn.setBounds(w - 26, h - 13, 22, 22);
+            layered.add(actionMenuBtn, JLayeredPane.PALETTE_LAYER);
+        }
+    }
+
+    private JLabel buildActionMenuBadge() {
+        final boolean[] hovered = {false};
+        JLabel btn = new JLabel("⋯", SwingConstants.CENTER) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(hovered[0] ? new Color(0xF0F7FF) : Color.WHITE);
+                g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, getHeight(), getHeight());
+                g2.setColor(hovered[0] ? ChatColor.ACCENT : new Color(0xD0D7DE));
+                g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, getHeight(), getHeight());
+                g2.dispose();
+                super.paintComponent(g);
+            }
+        };
+        btn.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 11));
+        btn.setForeground(new Color(0x64748B));
+        btn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        btn.setToolTipText("Tùy chọn tin nhắn");
+        btn.addMouseListener(new MouseAdapter() {
+            @Override public void mouseEntered(MouseEvent e) {
+                hovered[0] = true;
+                btn.setForeground(ChatColor.ACCENT);
+                btn.repaint();
+            }
+            @Override public void mouseExited(MouseEvent e) {
+                hovered[0] = false;
+                btn.setForeground(new Color(0x64748B));
+                btn.repaint();
+            }
+            @Override public void mousePressed(MouseEvent e) {
+                if (SwingUtilities.isLeftMouseButton(e)) {
+                    showContextPopup(btn, 0, btn.getHeight());
+                }
+            }
+        });
+        return btn;
+    }
+
+    private void attachContextMenu(Component comp) {
+        comp.addMouseListener(new MouseAdapter() {
+            @Override public void mousePressed(MouseEvent e) {
+                if (e.isPopupTrigger() || SwingUtilities.isRightMouseButton(e)) {
+                    showContextPopup(comp, e.getX(), e.getY());
+                }
+            }
+            @Override public void mouseReleased(MouseEvent e) {
+                if (e.isPopupTrigger()) {
+                    showContextPopup(comp, e.getX(), e.getY());
+                }
+            }
+        });
+    }
+
+    private void showContextPopup(Component invoker, int x, int y) {
+        if (getMessageId() <= 0) return;
+        JPopupMenu menu = new JPopupMenu();
+        if (!recalled && onReplyAction != null) {
+            JMenuItem replyItem = new JMenuItem("Trả lời");
+            replyItem.addActionListener(e -> onReplyAction.run());
+            menu.add(replyItem);
+        }
+        if (isSelf && !recalled && onRecallAction != null) {
+            JMenuItem recallItem = new JMenuItem("Thu hồi");
+            recallItem.addActionListener(e -> onRecallAction.run());
+            menu.add(recallItem);
+        }
+        if (onDeleteForMeAction != null) {
+            JMenuItem delItem = new JMenuItem("Xoá ở phía tôi");
+            delItem.addActionListener(e -> onDeleteForMeAction.run());
+            menu.add(delItem);
+        }
+        if (menu.getComponentCount() > 0) {
+            menu.show(invoker, x, y);
+        }
+    }
+
     public void setMessageId(long messageId) {
         reactionBar.setMessageId(messageId);
     }
@@ -115,7 +390,52 @@ public class ChatBubble extends JPanel {
         return reactionBar.getMessageId();
     }
 
+    public boolean isRecalled() {
+        return recalled;
+    }
+
+    public String getRawText() {
+        return rawText;
+    }
+
+    public void updateDeliveryStatus(String status) {
+        if (status == null || status.isBlank() || recalled) return;
+        this.deliveryStatus = status;
+        if (statusLbl != null) {
+            statusLbl.setText(formatStatusText(status));
+            statusLbl.setForeground("seen".equals(status) ? ChatColor.ACCENT : ChatColor.TEXT_SUB);
+            bubbleBody.revalidate();
+            relayoutLayered(true);
+            revalidate();
+            repaint();
+        } else if (isSelf) {
+            JPanel footer = buildFooterPanel();
+            if (footer != null) {
+                bubbleBody.add(footer, BorderLayout.SOUTH);
+                bubbleBody.revalidate();
+                relayoutLayered(true);
+                revalidate();
+                repaint();
+            }
+        }
+    }
+
+    public void markRecalled() {
+        if (recalled) return;
+        recalled = true;
+        buildRecalledContent();
+        revalidate();
+        repaint();
+    }
+
+    public void setSearchHighlight(boolean matched, boolean activeMatch) {
+        this.searchMatched = matched;
+        this.searchActive  = activeMatch;
+        bubbleBody.repaint();
+    }
+
     public void updateReactions(String reactionSummary) {
+        if (recalled) return;
         reactionBar.updateReactionsFromSummary(reactionSummary);
         revalidate();
         repaint();

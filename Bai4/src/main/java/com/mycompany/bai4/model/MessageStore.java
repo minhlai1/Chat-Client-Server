@@ -5,8 +5,10 @@ import com.mycompany.bai4.util.DatabaseConnection;
 import java.sql.*;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public class MessageStore {
 
@@ -20,61 +22,93 @@ public class MessageStore {
             String toUser,
             String content,
             String sentAt,
-            String reactions
+            String reactions,
+            boolean recalled,
+            long replyToId,
+            String replySender,
+            String replyPreview,
+            String deliveryStatus
     ) {}
 
+    public record ChatRoom(String roomKey, String name, String createdBy, List<String> members) {}
+
+    public record ConvPref(String convId, boolean pinned, boolean muted) {}
+
     public static long saveGroupMessage(String fromUser, String fromDisplay, String content) {
-        String sql = "INSERT INTO messages (type, from_user, from_display, content) VALUES ('group', ?, ?, ?)";
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            ps.setString(1, fromUser);
-            ps.setString(2, fromDisplay);
-            ps.setString(3, content);
-            ps.executeUpdate();
-            try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) return rs.getLong(1);
-            }
-        } catch (SQLException e) {
-            System.err.println("[MessageStore] Lỗi lưu tin nhắn nhóm: " + e.getMessage());
-        }
-        return -1L;
+        return saveGroupMessage(fromUser, fromDisplay, content, -1L, null, null, "sent");
+    }
+
+    public static long saveGroupMessage(String fromUser, String fromDisplay, String content,
+                                        long replyToId, String replySender, String replyPreview, String initialStatus) {
+        return insertMessage("group", fromUser, fromDisplay, null, content,
+                replyToId, replySender, replyPreview, initialStatus);
     }
 
     public static long savePrivateMessage(String fromUser, String fromDisplay, String toUser, String content) {
-        String sql = "INSERT INTO messages (type, from_user, from_display, to_user, content) VALUES ('private', ?, ?, ?, ?)";
+        return savePrivateMessage(fromUser, fromDisplay, toUser, content, -1L, null, null, "sent");
+    }
+
+    public static long savePrivateMessage(String fromUser, String fromDisplay, String toUser, String content,
+                                          long replyToId, String replySender, String replyPreview, String initialStatus) {
+        return insertMessage("private", fromUser, fromDisplay, toUser, content,
+                replyToId, replySender, replyPreview, initialStatus);
+    }
+
+    public static long saveRoomMessage(String roomKey, String fromUser, String fromDisplay, String content,
+                                       long replyToId, String replySender, String replyPreview, String initialStatus) {
+        return insertMessage("room", fromUser, fromDisplay, roomKey, content,
+                replyToId, replySender, replyPreview, initialStatus);
+    }
+
+    private static long insertMessage(String type, String fromUser, String fromDisplay, String toUser,
+                                      String content, long replyToId, String replySender, String replyPreview,
+                                      String initialStatus) {
+        String sql = """
+                INSERT INTO messages
+                (type, from_user, from_display, to_user, content, reply_to_id, reply_sender, reply_preview, delivery_status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """;
+        String safeStatus = ("delivered".equals(initialStatus) || "seen".equals(initialStatus))
+                ? initialStatus : "sent";
+        String safePreview = (replyPreview != null && replyPreview.length() > 250)
+                ? replyPreview.substring(0, 250) : replyPreview;
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            ps.setString(1, fromUser);
-            ps.setString(2, fromDisplay);
-            ps.setString(3, toUser);
-            ps.setString(4, content);
+            ps.setString(1, type);
+            ps.setString(2, fromUser);
+            ps.setString(3, fromDisplay);
+            if (toUser == null) ps.setNull(4, Types.VARCHAR);
+            else ps.setString(4, toUser);
+            ps.setString(5, content);
+            if (replyToId > 0) ps.setLong(6, replyToId);
+            else ps.setNull(6, Types.BIGINT);
+            if (replySender == null || replySender.isBlank()) ps.setNull(7, Types.VARCHAR);
+            else ps.setString(7, replySender);
+            if (safePreview == null || safePreview.isBlank()) ps.setNull(8, Types.VARCHAR);
+            else ps.setString(8, safePreview);
+            ps.setString(9, safeStatus);
             ps.executeUpdate();
             try (ResultSet rs = ps.getGeneratedKeys()) {
                 if (rs.next()) return rs.getLong(1);
             }
         } catch (SQLException e) {
-            System.err.println("[MessageStore] Lỗi lưu tin nhắn riêng: " + e.getMessage());
+            System.err.println("[MessageStore] Lỗi lưu tin nhắn (" + type + "): " + e.getMessage());
         }
         return -1L;
     }
 
     public static Message findMessageById(long messageId) {
-        String sql = "SELECT id, type, from_user, from_display, to_user, content, sent_at FROM messages WHERE id = ?";
+        String sql = """
+                SELECT id, type, from_user, from_display, to_user, content, sent_at,
+                       is_recalled, reply_to_id, reply_sender, reply_preview, delivery_status
+                FROM messages WHERE id = ?
+                """;
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, messageId);
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
-                    return new Message(
-                            rs.getLong("id"),
-                            rs.getString("type"),
-                            rs.getString("from_user"),
-                            rs.getString("from_display"),
-                            rs.getString("to_user"),
-                            rs.getString("content"),
-                            rs.getString("sent_at"),
-                            ""
-                    );
+                    return mapMessageRow(rs, "");
                 }
             }
         } catch (SQLException e) {
@@ -84,8 +118,153 @@ public class MessageStore {
     }
 
     /**
+     * Thu hồi tin nhắn cho tất cả mọi người (chỉ người gửi mới được phép).
+     */
+    public static boolean recallMessage(long messageId, String requesterUsername) {
+        if (messageId <= 0 || requesterUsername == null || requesterUsername.isBlank()) return false;
+        String updSql = "UPDATE messages SET is_recalled = 1, content = '[RECALLED]' WHERE id = ? AND from_user = ? AND is_recalled = 0";
+        String delReactSql = "DELETE FROM message_reactions WHERE message_id = ?";
+        try (Connection conn = DatabaseConnection.getConnection()) {
+            int updated;
+            try (PreparedStatement ps = conn.prepareStatement(updSql)) {
+                ps.setLong(1, messageId);
+                ps.setString(2, requesterUsername);
+                updated = ps.executeUpdate();
+            }
+            if (updated > 0) {
+                try (PreparedStatement ps = conn.prepareStatement(delReactSql)) {
+                    ps.setLong(1, messageId);
+                    ps.executeUpdate();
+                }
+                return true;
+            }
+        } catch (SQLException e) {
+            System.err.println("[MessageStore] Lỗi thu hồi tin nhắn: " + e.getMessage());
+        }
+        return false;
+    }
+
+    /**
+     * Xoá tin nhắn chỉ ở phía người dùng hiện tại.
+     */
+    public static boolean deleteMessageForUser(long messageId, String username) {
+        if (messageId <= 0 || username == null || username.isBlank()) return false;
+        String sql = "INSERT IGNORE INTO message_deletions (message_id, username) VALUES (?, ?)";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, messageId);
+            ps.setString(2, username);
+            ps.executeUpdate();
+            return true;
+        } catch (SQLException e) {
+            System.err.println("[MessageStore] Lỗi xoá tin nhắn phía người dùng: " + e.getMessage());
+        }
+        return false;
+    }
+
+    public static void markMessageDelivered(long messageId) {
+        if (messageId <= 0) return;
+        String sql = "UPDATE messages SET delivery_status = 'delivered' WHERE id = ? AND delivery_status = 'sent'";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, messageId);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            System.err.println("[MessageStore] Lỗi cập nhật delivered: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Khi receiver mở lịch sử 1-1, đánh dấu các tin 'sent' từ sender -> 'delivered' và trả về MAX(id) vừa cập nhật.
+     */
+    public static long markPendingPrivateDelivered(String senderUser, String receiverUser) {
+        String maxSql = """
+                SELECT COALESCE(MAX(id), 0) FROM messages
+                WHERE type = 'private' AND from_user = ? AND to_user = ? AND delivery_status = 'sent'
+                """;
+        String updSql = """
+                UPDATE messages SET delivery_status = 'delivered'
+                WHERE type = 'private' AND from_user = ? AND to_user = ? AND delivery_status = 'sent'
+                """;
+        try (Connection conn = DatabaseConnection.getConnection()) {
+            long maxId = 0;
+            try (PreparedStatement ps = conn.prepareStatement(maxSql)) {
+                ps.setString(1, senderUser);
+                ps.setString(2, receiverUser);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) maxId = rs.getLong(1);
+                }
+            }
+            if (maxId > 0) {
+                try (PreparedStatement ps = conn.prepareStatement(updSql)) {
+                    ps.setString(1, senderUser);
+                    ps.setString(2, receiverUser);
+                    ps.executeUpdate();
+                }
+            }
+            return maxId;
+        } catch (SQLException e) {
+            System.err.println("[MessageStore] Lỗi markPendingPrivateDelivered: " + e.getMessage());
+        }
+        return 0;
+    }
+
+    /**
+     * Đánh dấu các tin nhắn trong hội thoại (từ người khác gửi) là 'seen' và trả về MAX(id) vừa được seen.
+     */
+    public static long markConversationSeen(String convType, String convTarget, String viewerUsername) {
+        if (viewerUsername == null || viewerUsername.isBlank()) return 0;
+        String whereClause;
+        if ("private".equalsIgnoreCase(convType)) {
+            whereClause = "type = 'private' AND from_user = ? AND to_user = ? AND delivery_status <> 'seen'";
+        } else if ("room".equalsIgnoreCase(convType)) {
+            whereClause = "type = 'room' AND to_user = ? AND from_user <> ? AND delivery_status <> 'seen'";
+        } else {
+            whereClause = "type = 'group' AND from_user <> ? AND delivery_status <> 'seen'";
+        }
+
+        String maxSql = "SELECT COALESCE(MAX(id), 0) FROM messages WHERE " + whereClause;
+        String updSql = "UPDATE messages SET delivery_status = 'seen' WHERE " + whereClause;
+
+        try (Connection conn = DatabaseConnection.getConnection()) {
+            long maxId = 0;
+            try (PreparedStatement ps = conn.prepareStatement(maxSql)) {
+                if ("private".equalsIgnoreCase(convType)) {
+                    ps.setString(1, convTarget);
+                    ps.setString(2, viewerUsername);
+                } else if ("room".equalsIgnoreCase(convType)) {
+                    ps.setString(1, convTarget);
+                    ps.setString(2, viewerUsername);
+                } else {
+                    ps.setString(1, viewerUsername);
+                }
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) maxId = rs.getLong(1);
+                }
+            }
+            if (maxId > 0) {
+                try (PreparedStatement ps = conn.prepareStatement(updSql)) {
+                    if ("private".equalsIgnoreCase(convType)) {
+                        ps.setString(1, convTarget);
+                        ps.setString(2, viewerUsername);
+                    } else if ("room".equalsIgnoreCase(convType)) {
+                        ps.setString(1, convTarget);
+                        ps.setString(2, viewerUsername);
+                    } else {
+                        ps.setString(1, viewerUsername);
+                    }
+                    ps.executeUpdate();
+                }
+            }
+            return maxId;
+        } catch (SQLException e) {
+            System.err.println("[MessageStore] Lỗi markConversationSeen: " + e.getMessage());
+        }
+        return 0;
+    }
+
+    /**
      * Thêm, cập nhật hoặc gỡ phản ứng của một người dùng trên tin nhắn.
-     * Đảm bảo mỗi (message_id, username) chỉ có tối đa 1 phản ứng đang hoạt động.
      */
     public static synchronized String toggleReaction(long messageId, String username, String emoji) {
         if (messageId <= 0 || username == null || username.isBlank() || emoji == null || emoji.isBlank()) {
@@ -133,10 +312,6 @@ public class MessageStore {
         return getReactionSummary(messageId);
     }
 
-    /**
-     * Trả về chuỗi tổng hợp Reaction:
-     * emoji1=count1=userA|DisplayA~userB|DisplayB,emoji2=count2=userC|DisplayC
-     */
     public static String getReactionSummary(long messageId) {
         if (messageId <= 0) return "";
         String sql = """
@@ -183,26 +358,55 @@ public class MessageStore {
     }
 
     public static List<Message> loadGroupHistory() {
+        return loadGroupHistory(null);
+    }
+
+    public static List<Message> loadGroupHistory(String viewerUsername) {
         String sql = """
-                SELECT id, type, from_user, from_display, to_user, content,
-                       DATE_FORMAT(sent_at, '%H.%i %d/%m/%Y') AS sent_at
-                FROM messages
-                WHERE type = 'group'
-                ORDER BY id DESC
+                SELECT m.id, m.type, m.from_user, m.from_display, m.to_user, m.content,
+                       DATE_FORMAT(m.sent_at, '%H.%i %d/%m/%Y') AS sent_at,
+                       m.is_recalled, m.reply_to_id, m.reply_sender, m.reply_preview, m.delivery_status
+                FROM messages m
+                WHERE m.type = 'group'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM message_deletions d
+                      WHERE d.message_id = m.id AND d.username = ?
+                  )
+                ORDER BY m.id DESC
                 LIMIT ?
                 """;
-        return queryMessages(sql, HISTORY_LIMIT);
+        List<Message> result = new ArrayList<>();
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, viewerUsername == null ? "" : viewerUsername);
+            ps.setInt(2, HISTORY_LIMIT);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    long msgId = rs.getLong("id");
+                    result.add(mapMessageRow(rs, getReactionSummary(msgId)));
+                }
+            }
+        } catch (SQLException e) {
+            System.err.println("[MessageStore] Lỗi tải lịch sử nhóm: " + e.getMessage());
+        }
+        java.util.Collections.reverse(result);
+        return result;
     }
 
     public static List<Message> loadPrivateHistory(String user1, String user2) {
         String sql = """
-                SELECT id, type, from_user, from_display, to_user, content,
-                       DATE_FORMAT(sent_at, '%H.%i %d/%m/%Y') AS sent_at
-                FROM messages
-                WHERE type = 'private'
-                  AND ((from_user = ? AND to_user = ?)
-                    OR (from_user = ? AND to_user = ?))
-                ORDER BY id DESC
+                SELECT m.id, m.type, m.from_user, m.from_display, m.to_user, m.content,
+                       DATE_FORMAT(m.sent_at, '%H.%i %d/%m/%Y') AS sent_at,
+                       m.is_recalled, m.reply_to_id, m.reply_sender, m.reply_preview, m.delivery_status
+                FROM messages m
+                WHERE m.type = 'private'
+                  AND ((m.from_user = ? AND m.to_user = ?)
+                    OR (m.from_user = ? AND m.to_user = ?))
+                  AND NOT EXISTS (
+                      SELECT 1 FROM message_deletions d
+                      WHERE d.message_id = m.id AND d.username = ?
+                  )
+                ORDER BY m.id DESC
                 LIMIT ?
                 """;
         List<Message> result = new ArrayList<>();
@@ -212,20 +416,12 @@ public class MessageStore {
             ps.setString(2, user2);
             ps.setString(3, user2);
             ps.setString(4, user1);
-            ps.setInt(5, HISTORY_LIMIT);
+            ps.setString(5, user1);
+            ps.setInt(6, HISTORY_LIMIT);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     long msgId = rs.getLong("id");
-                    result.add(new Message(
-                            msgId,
-                            rs.getString("type"),
-                            rs.getString("from_user"),
-                            rs.getString("from_display"),
-                            rs.getString("to_user"),
-                            rs.getString("content"),
-                            rs.getString("sent_at"),
-                            getReactionSummary(msgId)
-                    ));
+                    result.add(mapMessageRow(rs, getReactionSummary(msgId)));
                 }
             }
         } catch (SQLException e) {
@@ -235,16 +431,54 @@ public class MessageStore {
         return result;
     }
 
+    public static List<Message> loadRoomHistory(String roomKey, String viewerUsername) {
+        String sql = """
+                SELECT m.id, m.type, m.from_user, m.from_display, m.to_user, m.content,
+                       DATE_FORMAT(m.sent_at, '%H.%i %d/%m/%Y') AS sent_at,
+                       m.is_recalled, m.reply_to_id, m.reply_sender, m.reply_preview, m.delivery_status
+                FROM messages m
+                WHERE m.type = 'room' AND m.to_user = ?
+                  AND NOT EXISTS (
+                      SELECT 1 FROM message_deletions d
+                      WHERE d.message_id = m.id AND d.username = ?
+                  )
+                ORDER BY m.id DESC
+                LIMIT ?
+                """;
+        List<Message> result = new ArrayList<>();
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, roomKey);
+            ps.setString(2, viewerUsername == null ? "" : viewerUsername);
+            ps.setInt(3, HISTORY_LIMIT);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    long msgId = rs.getLong("id");
+                    result.add(mapMessageRow(rs, getReactionSummary(msgId)));
+                }
+            }
+        } catch (SQLException e) {
+            System.err.println("[MessageStore] Lỗi tải lịch sử phòng: " + e.getMessage());
+        }
+        java.util.Collections.reverse(result);
+        return result;
+    }
+
     public static List<Message> loadLatestPrivateMessagesForUser(String username) {
         String sql = """
                 SELECT m.id, m.type, m.from_user, m.from_display, m.to_user, m.content,
-                       DATE_FORMAT(m.sent_at, '%H.%i %d/%m/%Y') AS sent_at
+                       DATE_FORMAT(m.sent_at, '%H.%i %d/%m/%Y') AS sent_at,
+                       m.is_recalled, m.reply_to_id, m.reply_sender, m.reply_preview, m.delivery_status
                 FROM messages m
                 INNER JOIN (
                     SELECT MAX(id) AS max_id
-                    FROM messages
-                    WHERE type = 'private' AND (from_user = ? OR to_user = ?)
-                    GROUP BY CASE WHEN from_user = ? THEN to_user ELSE from_user END
+                    FROM messages msg
+                    WHERE msg.type = 'private' AND (msg.from_user = ? OR msg.to_user = ?)
+                      AND NOT EXISTS (
+                          SELECT 1 FROM message_deletions d
+                          WHERE d.message_id = msg.id AND d.username = ?
+                      )
+                    GROUP BY CASE WHEN msg.from_user = ? THEN msg.to_user ELSE msg.from_user END
                 ) latest ON m.id = latest.max_id
                 ORDER BY m.id ASC
                 """;
@@ -254,18 +488,10 @@ public class MessageStore {
             ps.setString(1, username);
             ps.setString(2, username);
             ps.setString(3, username);
+            ps.setString(4, username);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    result.add(new Message(
-                            rs.getLong("id"),
-                            rs.getString("type"),
-                            rs.getString("from_user"),
-                            rs.getString("from_display"),
-                            rs.getString("to_user"),
-                            rs.getString("content"),
-                            rs.getString("sent_at"),
-                            ""
-                    ));
+                    result.add(mapMessageRow(rs, ""));
                 }
             }
         } catch (SQLException e) {
@@ -274,30 +500,216 @@ public class MessageStore {
         return result;
     }
 
-    private static List<Message> queryMessages(String sql, int limit) {
+    public static List<Message> loadLatestRoomMessagesForUser(String username) {
+        String sql = """
+                SELECT m.id, m.type, m.from_user, m.from_display, m.to_user, m.content,
+                       DATE_FORMAT(m.sent_at, '%H.%i %d/%m/%Y') AS sent_at,
+                       m.is_recalled, m.reply_to_id, m.reply_sender, m.reply_preview, m.delivery_status
+                FROM messages m
+                INNER JOIN (
+                    SELECT MAX(msg.id) AS max_id
+                    FROM messages msg
+                    INNER JOIN chat_room_members crm
+                        ON crm.room_key COLLATE utf8mb4_unicode_ci = msg.to_user COLLATE utf8mb4_unicode_ci
+                    WHERE msg.type = 'room' AND crm.username = ?
+                      AND NOT EXISTS (
+                          SELECT 1 FROM message_deletions d
+                          WHERE d.message_id = msg.id AND d.username = ?
+                      )
+                    GROUP BY msg.to_user
+                ) latest ON m.id = latest.max_id
+                ORDER BY m.id ASC
+                """;
         List<Message> result = new ArrayList<>();
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, limit);
+            ps.setString(1, username);
+            ps.setString(2, username);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    long msgId = rs.getLong("id");
-                    result.add(new Message(
-                            msgId,
-                            rs.getString("type"),
-                            rs.getString("from_user"),
-                            rs.getString("from_display"),
-                            rs.getString("to_user"),
-                            rs.getString("content"),
-                            rs.getString("sent_at"),
-                            getReactionSummary(msgId)
+                    result.add(mapMessageRow(rs, ""));
+                }
+            }
+        } catch (SQLException e) {
+            System.err.println("[MessageStore] Lỗi tải preview phòng: " + e.getMessage());
+        }
+        return result;
+    }
+
+    // ══════════════════════════════════════════════════════════════════════════
+    // Nhóm chat tùy chọn thành viên (Custom Rooms)
+    // ══════════════════════════════════════════════════════════════════════════
+
+    public static synchronized ChatRoom createRoom(String name, String createdBy, List<String> members) {
+        if (name == null || name.isBlank() || createdBy == null || createdBy.isBlank()) return null;
+        Set<String> uniqueMembers = new LinkedHashSet<>();
+        uniqueMembers.add(createdBy.trim());
+        if (members != null) {
+            for (String m : members) {
+                if (m != null && !m.isBlank()) uniqueMembers.add(m.trim());
+            }
+        }
+
+        String insertRoom = "INSERT INTO chat_rooms (room_key, name, created_by) VALUES (?, ?, ?)";
+        String updKey     = "UPDATE chat_rooms SET room_key = ? WHERE id = ?";
+        String insertMem  = "INSERT IGNORE INTO chat_room_members (room_key, username) VALUES (?, ?)";
+
+        try (Connection conn = DatabaseConnection.getConnection()) {
+            long roomId = -1L;
+            String tempKey = "ROOM_TMP_" + System.nanoTime();
+            try (PreparedStatement ps = conn.prepareStatement(insertRoom, Statement.RETURN_GENERATED_KEYS)) {
+                ps.setString(1, tempKey);
+                ps.setString(2, name.trim());
+                ps.setString(3, createdBy.trim());
+                ps.executeUpdate();
+                try (ResultSet rs = ps.getGeneratedKeys()) {
+                    if (rs.next()) roomId = rs.getLong(1);
+                }
+            }
+            if (roomId <= 0) return null;
+            String roomKey = "ROOM_" + roomId;
+            try (PreparedStatement ps = conn.prepareStatement(updKey)) {
+                ps.setString(1, roomKey);
+                ps.setLong(2, roomId);
+                ps.executeUpdate();
+            }
+            try (PreparedStatement ps = conn.prepareStatement(insertMem)) {
+                for (String member : uniqueMembers) {
+                    ps.setString(1, roomKey);
+                    ps.setString(2, member);
+                    ps.addBatch();
+                }
+                ps.executeBatch();
+            }
+            return new ChatRoom(roomKey, name.trim(), createdBy.trim(), new ArrayList<>(uniqueMembers));
+        } catch (SQLException e) {
+            System.err.println("[MessageStore] Lỗi tạo nhóm chat: " + e.getMessage());
+        }
+        return null;
+    }
+
+    public static List<ChatRoom> loadRoomsForUser(String username) {
+        List<ChatRoom> rooms = new ArrayList<>();
+        String sql = """
+                SELECT r.room_key, r.name, r.created_by
+                FROM chat_rooms r
+                INNER JOIN chat_room_members crm ON r.room_key = crm.room_key
+                WHERE crm.username = ?
+                ORDER BY r.id ASC
+                """;
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, username);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    String rk = rs.getString("room_key");
+                    rooms.add(new ChatRoom(
+                            rk,
+                            rs.getString("name"),
+                            rs.getString("created_by"),
+                            getRoomMembers(rk)
                     ));
                 }
             }
         } catch (SQLException e) {
-            System.err.println("[MessageStore] Lỗi tải lịch sử: " + e.getMessage());
+            System.err.println("[MessageStore] Lỗi tải danh sách nhóm: " + e.getMessage());
         }
-        java.util.Collections.reverse(result);
-        return result;
+        return rooms;
+    }
+
+    public static List<String> getRoomMembers(String roomKey) {
+        List<String> members = new ArrayList<>();
+        String sql = "SELECT username FROM chat_room_members WHERE room_key = ? ORDER BY joined_at ASC";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, roomKey);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) members.add(rs.getString("username"));
+            }
+        } catch (SQLException e) {
+            System.err.println("[MessageStore] Lỗi đọc thành viên nhóm: " + e.getMessage());
+        }
+        return members;
+    }
+
+    public static boolean isRoomMember(String roomKey, String username) {
+        String sql = "SELECT 1 FROM chat_room_members WHERE room_key = ? AND username = ?";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, roomKey);
+            ps.setString(2, username);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        } catch (SQLException e) {
+            System.err.println("[MessageStore] Lỗi kiểm tra thành viên nhóm: " + e.getMessage());
+        }
+        return false;
+    }
+
+    // ══════════════════════════════════════════════════════════════════════════
+    // Ghim hội thoại & Tắt thông báo (User Conversation Prefs)
+    // ══════════════════════════════════════════════════════════════════════════
+
+    public static void saveConvPref(String username, String convId, boolean pinned, boolean muted) {
+        if (username == null || username.isBlank() || convId == null || convId.isBlank()) return;
+        String sql = """
+                INSERT INTO user_conv_prefs (username, conv_id, pinned, muted)
+                VALUES (?, ?, ?, ?)
+                ON DUPLICATE KEY UPDATE pinned = VALUES(pinned), muted = VALUES(muted)
+                """;
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, username);
+            ps.setString(2, convId);
+            ps.setBoolean(3, pinned);
+            ps.setBoolean(4, muted);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            System.err.println("[MessageStore] Lỗi lưu tùy chọn hội thoại: " + e.getMessage());
+        }
+    }
+
+    public static List<ConvPref> loadConvPrefs(String username) {
+        List<ConvPref> list = new ArrayList<>();
+        String sql = "SELECT conv_id, pinned, muted FROM user_conv_prefs WHERE username = ? ORDER BY updated_at ASC";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, username);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    list.add(new ConvPref(
+                            rs.getString("conv_id"),
+                            rs.getBoolean("pinned"),
+                            rs.getBoolean("muted")
+                    ));
+                }
+            }
+        } catch (SQLException e) {
+            System.err.println("[MessageStore] Lỗi tải tùy chọn hội thoại: " + e.getMessage());
+        }
+        return list;
+    }
+
+    private static Message mapMessageRow(ResultSet rs, String reactions) throws SQLException {
+        long replyId = rs.getLong("reply_to_id");
+        if (rs.wasNull()) replyId = -1L;
+        String status = rs.getString("delivery_status");
+        if (status == null || status.isBlank()) status = "sent";
+        return new Message(
+                rs.getLong("id"),
+                rs.getString("type"),
+                rs.getString("from_user"),
+                rs.getString("from_display"),
+                rs.getString("to_user"),
+                rs.getString("content"),
+                rs.getString("sent_at"),
+                reactions,
+                rs.getBoolean("is_recalled"),
+                replyId,
+                rs.getString("reply_sender"),
+                rs.getString("reply_preview"),
+                status
+        );
     }
 }

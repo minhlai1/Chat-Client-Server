@@ -64,6 +64,37 @@ public class ChatServer {
         if (h != null) h.sendLine(line);
     }
 
+    private void sendToRoom(String roomKey, String line, String excludeUser) {
+        List<String> members = MessageStore.getRoomMembers(roomKey);
+        for (String m : members) {
+            if (excludeUser != null && excludeUser.equals(m)) continue;
+            sendTo(m, line);
+        }
+    }
+
+    private boolean isAnyOtherRoomMemberOnline(String roomKey, String excludeUser) {
+        List<String> members = MessageStore.getRoomMembers(roomKey);
+        for (String m : members) {
+            if (excludeUser != null && excludeUser.equals(m)) continue;
+            if (clients.containsKey(m)) return true;
+        }
+        return false;
+    }
+
+    private static String b64Enc(String s) {
+        if (s == null || s.isEmpty()) return "";
+        return Base64.getEncoder().encodeToString(s.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String b64Dec(String b64) {
+        if (b64 == null || b64.isEmpty()) return "";
+        try {
+            return new String(Base64.getDecoder().decode(b64), StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
     private void broadcastUserList() {
         StringBuilder sb = new StringBuilder();
         for (Map.Entry<String, ClientHandler> e : clients.entrySet()) {
@@ -184,8 +215,12 @@ public class ChatServer {
                 String[] p = line.split(":", 3);
                 if (p.length == 3) {
                     String text  = p[2];
-                    long msgId   = MessageStore.saveGroupMessage(username, displayName, text);
+                    String status = clients.size() > 1 ? "delivered" : "sent";
+                    long msgId   = MessageStore.saveGroupMessage(username, displayName, text, -1L, null, null, status);
                     sendLine("MSG_ACK:GROUP:" + msgId);
+                    if ("delivered".equals(status)) {
+                        sendLine("MSG_STATUS:GROUP:" + msgId + ":delivered");
+                    }
                     String forwardLine = "MSG_ID:" + msgId + ":" + username + ":" + displayName + ":" + text;
                     broadcast(forwardLine, username);
                 }
@@ -194,23 +229,204 @@ public class ChatServer {
                 if (p.length == 4) {
                     String toUser = p[2];
                     String text   = p[3];
-                    long msgId    = MessageStore.savePrivateMessage(username, displayName, toUser, text);
+                    String status = clients.containsKey(toUser) ? "delivered" : "sent";
+                    long msgId    = MessageStore.savePrivateMessage(username, displayName, toUser, text, -1L, null, null, status);
                     sendLine("MSG_ACK:" + toUser + ":" + msgId);
+                    if ("delivered".equals(status)) {
+                        sendLine("MSG_STATUS:" + toUser + ":" + msgId + ":delivered");
+                    }
                     String forwardLine = "PM_ID:" + msgId + ":" + username + ":" + displayName + ":" + text;
                     sendTo(toUser, forwardLine);
+                }
+            } else if (line.startsWith("ROOM_MSG:")) {
+                String[] p = line.split(":", 3);
+                if (p.length == 3) {
+                    String roomKey = p[1].trim();
+                    String text    = p[2];
+                    if (!MessageStore.isRoomMember(roomKey, username)) return;
+                    String status = isAnyOtherRoomMemberOnline(roomKey, username) ? "delivered" : "sent";
+                    long msgId    = MessageStore.saveRoomMessage(roomKey, username, displayName, text, -1L, null, null, status);
+                    sendLine("MSG_ACK:" + roomKey + ":" + msgId);
+                    if ("delivered".equals(status)) {
+                        sendLine("MSG_STATUS:" + roomKey + ":" + msgId + ":delivered");
+                    }
+                    String forward = "ROOM_MSG_ID:" + roomKey + ":" + msgId + ":" + username + ":" + displayName + ":" + text;
+                    sendToRoom(roomKey, forward, username);
+                }
+            } else if (line.startsWith("REPLY_MSG:")) {
+                handleReplyCommand(line);
+            } else if (line.startsWith("RECALL:")) {
+                handleRecallCommand(line);
+            } else if (line.startsWith("DELETE_FOR_ME:")) {
+                handleDeleteForMeCommand(line);
+            } else if (line.startsWith("CREATE_ROOM:")) {
+                handleCreateRoomCommand(line);
+            } else if (line.equals("GET_ALL_USERS")) {
+                sendAllRegisteredUsers();
+            } else if (line.startsWith("MARK_SEEN:")) {
+                handleMarkSeenCommand(line.substring(10).trim());
+            } else if (line.startsWith("SET_AVATAR:")) {
+                String b64 = line.substring(11).trim();
+                if (userStore.updateAvatar(username, b64)) {
+                    broadcast("AVATAR_UPDATE:" + username + ":" + b64, null);
+                }
+            } else if (line.startsWith("SET_CONV_PREF:")) {
+                String[] p = line.split(":", 4);
+                if (p.length == 4) {
+                    String convId = p[1].trim();
+                    boolean pinned = "1".equals(p[2].trim());
+                    boolean muted  = "1".equals(p[3].trim());
+                    MessageStore.saveConvPref(username, convId, pinned, muted);
                 }
             } else if (line.startsWith("REACT:")) {
                 handleReactionCommand(line);
             } else if (line.equals("GET_HISTORY")) {
+                sendAllAvatars();
+                sendAllRegisteredUsers();
+                sendConvPrefs();
+                sendUserRooms();
+                sendLatestRoomPreviews();
                 sendGroupHistory();
                 sendLatestPrivatePreviews();
             } else if (line.startsWith("GET_PM_HISTORY:")) {
                 String otherUser = line.substring(15).trim();
                 sendPrivateHistory(otherUser);
+            } else if (line.startsWith("GET_ROOM_HISTORY:")) {
+                String roomKey = line.substring(17).trim();
+                sendRoomHistory(roomKey);
             } else if (line.startsWith("FILE_META:") || line.startsWith("FILE_DATA:")) {
                 routeFilePacket(line);
             } else if (line.startsWith("CALL_")) {
                 handleCallSignaling(line);
+            }
+        }
+
+        private void handleReplyCommand(String line) {
+            // REPLY_MSG:<convTarget>:<replyToId>:<b64ReplySender>:<b64ReplyPreview>:<text>
+            String[] p = line.split(":", 6);
+            if (p.length < 6) return;
+            String convTarget = p[1].trim();
+            long replyToId;
+            try {
+                replyToId = Long.parseLong(p[2].trim());
+            } catch (NumberFormatException e) {
+                replyToId = -1L;
+            }
+            String b64Sender  = p[3];
+            String b64Preview = p[4];
+            String replySender  = b64Dec(b64Sender);
+            String replyPreview = b64Dec(b64Preview);
+            String text = p[5];
+
+            if ("GROUP".equals(convTarget)) {
+                String status = clients.size() > 1 ? "delivered" : "sent";
+                long msgId = MessageStore.saveGroupMessage(
+                        username, displayName, text, replyToId, replySender, replyPreview, status);
+                sendLine("MSG_ACK:GROUP:" + msgId);
+                if ("delivered".equals(status)) sendLine("MSG_STATUS:GROUP:" + msgId + ":delivered");
+                String fwd = "REPLY_FWD:GROUP:" + msgId + ":" + username + ":" + displayName + ":"
+                        + replyToId + ":" + b64Sender + ":" + b64Preview + ":" + text;
+                broadcast(fwd, username);
+            } else if (convTarget.startsWith("ROOM_")) {
+                if (!MessageStore.isRoomMember(convTarget, username)) return;
+                String status = isAnyOtherRoomMemberOnline(convTarget, username) ? "delivered" : "sent";
+                long msgId = MessageStore.saveRoomMessage(
+                        convTarget, username, displayName, text, replyToId, replySender, replyPreview, status);
+                sendLine("MSG_ACK:" + convTarget + ":" + msgId);
+                if ("delivered".equals(status)) sendLine("MSG_STATUS:" + convTarget + ":" + msgId + ":delivered");
+                String fwd = "REPLY_FWD:" + convTarget + ":" + msgId + ":" + username + ":" + displayName + ":"
+                        + replyToId + ":" + b64Sender + ":" + b64Preview + ":" + text;
+                sendToRoom(convTarget, fwd, username);
+            } else {
+                String status = clients.containsKey(convTarget) ? "delivered" : "sent";
+                long msgId = MessageStore.savePrivateMessage(
+                        username, displayName, convTarget, text, replyToId, replySender, replyPreview, status);
+                sendLine("MSG_ACK:" + convTarget + ":" + msgId);
+                if ("delivered".equals(status)) sendLine("MSG_STATUS:" + convTarget + ":" + msgId + ":delivered");
+                String fwd = "REPLY_FWD:" + username + ":" + msgId + ":" + username + ":" + displayName + ":"
+                        + replyToId + ":" + b64Sender + ":" + b64Preview + ":" + text;
+                sendTo(convTarget, fwd);
+            }
+        }
+
+        private void handleRecallCommand(String line) {
+            long msgId = parseCallId(line.substring(7));
+            if (msgId <= 0) return;
+            Message targetMsg = MessageStore.findMessageById(msgId);
+            if (targetMsg == null) return;
+            if (!MessageStore.recallMessage(msgId, username)) return;
+
+            if ("group".equalsIgnoreCase(targetMsg.type())) {
+                broadcast("MSG_RECALLED:GROUP:" + msgId, null);
+            } else if ("room".equalsIgnoreCase(targetMsg.type())) {
+                sendToRoom(targetMsg.toUser(), "MSG_RECALLED:" + targetMsg.toUser() + ":" + msgId, null);
+            } else {
+                String u1 = targetMsg.fromUser();
+                String u2 = targetMsg.toUser();
+                if (u1 != null && u2 != null) {
+                    sendTo(u1, "MSG_RECALLED:" + u2 + ":" + msgId);
+                    if (!u2.equals(u1)) {
+                        sendTo(u2, "MSG_RECALLED:" + u1 + ":" + msgId);
+                    }
+                }
+            }
+        }
+
+        private void handleDeleteForMeCommand(String line) {
+            long msgId = parseCallId(line.substring(14));
+            if (msgId <= 0) return;
+            Message targetMsg = MessageStore.findMessageById(msgId);
+            if (targetMsg == null) return;
+            if (!MessageStore.deleteMessageForUser(msgId, username)) return;
+
+            String convKey;
+            if ("group".equalsIgnoreCase(targetMsg.type())) {
+                convKey = "GROUP";
+            } else if ("room".equalsIgnoreCase(targetMsg.type())) {
+                convKey = targetMsg.toUser();
+            } else {
+                convKey = username.equals(targetMsg.fromUser()) ? targetMsg.toUser() : targetMsg.fromUser();
+            }
+            sendLine("MSG_DELETED:" + convKey + ":" + msgId);
+        }
+
+        private void handleCreateRoomCommand(String line) {
+            // CREATE_ROOM:<b64RoomName>:<membersCsv>
+            String[] p = line.split(":", 3);
+            if (p.length < 3) return;
+            String roomName = b64Dec(p[1]);
+            List<String> members = new ArrayList<>();
+            for (String m : p[2].split(",")) {
+                if (!m.trim().isEmpty()) members.add(m.trim());
+            }
+            MessageStore.ChatRoom room = MessageStore.createRoom(roomName, username, members);
+            if (room == null) return;
+
+            String packet = "ROOM_CREATED:" + room.roomKey() + ":" + b64Enc(room.name()) + ":"
+                    + String.join(",", room.members());
+            for (String member : room.members()) {
+                sendTo(member, packet);
+            }
+        }
+
+        private void handleMarkSeenCommand(String convId) {
+            if (convId == null || convId.isEmpty()) return;
+            if ("GROUP".equals(convId)) {
+                long maxId = MessageStore.markConversationSeen("group", null, username);
+                if (maxId > 0) {
+                    broadcast("CONV_SEEN:GROUP:" + username + ":" + maxId, username);
+                }
+            } else if (convId.startsWith("ROOM_")) {
+                if (!MessageStore.isRoomMember(convId, username)) return;
+                long maxId = MessageStore.markConversationSeen("room", convId, username);
+                if (maxId > 0) {
+                    sendToRoom(convId, "CONV_SEEN:" + convId + ":" + username + ":" + maxId, username);
+                }
+            } else {
+                long maxId = MessageStore.markConversationSeen("private", convId, username);
+                if (maxId > 0) {
+                    sendTo(convId, "CONV_SEEN:" + username + ":" + username + ":" + maxId);
+                }
             }
         }
 
@@ -227,13 +443,16 @@ public class ChatServer {
             if (msgId <= 0 || emoji.isEmpty()) return;
 
             Message targetMsg = MessageStore.findMessageById(msgId);
-            if (targetMsg == null) return;
+            if (targetMsg == null || targetMsg.recalled()) return;
 
             String updatedSummary = MessageStore.toggleReaction(msgId, username, emoji);
 
             if ("group".equalsIgnoreCase(targetMsg.type())) {
                 String packet = "REACTION_UPDATE:GROUP:" + msgId + ":" + updatedSummary;
                 broadcast(packet, null);
+            } else if ("room".equalsIgnoreCase(targetMsg.type())) {
+                String packet = "REACTION_UPDATE:" + targetMsg.toUser() + ":" + msgId + ":" + updatedSummary;
+                sendToRoom(targetMsg.toUser(), packet, null);
             } else {
                 String u1 = targetMsg.fromUser();
                 String u2 = targetMsg.toUser();
@@ -344,15 +563,86 @@ public class ChatServer {
             return reportedIp;
         }
 
-        private void sendGroupHistory() {
-            List<Message> history = MessageStore.loadGroupHistory();
-            if (history.isEmpty()) return;
-            sendLine("HISTORY_START:GROUP");
-            for (Message msg : history) {
-                sendLine("HISTORY_MSG_V2:GROUP:" + msg.id() + ":" + msg.fromUser() + ":"
-                        + msg.fromDisplay() + ":" + msg.sentAt() + ":" + msg.reactions() + ":" + msg.content());
+        private void sendAllAvatars() {
+            Map<String, String> avatars = userStore.getAllAvatars();
+            for (var entry : avatars.entrySet()) {
+                sendLine("AVATAR_UPDATE:" + entry.getKey() + ":" + entry.getValue());
             }
-            sendLine("HISTORY_END:GROUP");
+        }
+
+        private void sendAllRegisteredUsers() {
+            List<String[]> all = userStore.getAllUsers();
+            StringBuilder sb = new StringBuilder();
+            for (String[] u : all) {
+                if (sb.length() > 0) sb.append(",");
+                sb.append(u[0]).append("|").append(u[1]);
+            }
+            sendLine("ALL_USERS:" + sb);
+        }
+
+        private void sendConvPrefs() {
+            List<MessageStore.ConvPref> prefs = MessageStore.loadConvPrefs(username);
+            if (prefs.isEmpty()) return;
+            StringBuilder sb = new StringBuilder();
+            for (var pref : prefs) {
+                if (sb.length() > 0) sb.append(";");
+                sb.append(pref.convId()).append("|")
+                        .append(pref.pinned() ? "1" : "0").append("|")
+                        .append(pref.muted() ? "1" : "0");
+            }
+            sendLine("CONV_PREFS:" + sb);
+        }
+
+        private void sendUserRooms() {
+            List<MessageStore.ChatRoom> rooms = MessageStore.loadRoomsForUser(username);
+            if (rooms.isEmpty()) return;
+            StringBuilder sb = new StringBuilder();
+            for (var r : rooms) {
+                if (sb.length() > 0) sb.append(";");
+                sb.append(r.roomKey()).append("|")
+                        .append(b64Enc(r.name())).append("|")
+                        .append(String.join(",", r.members()));
+            }
+            sendLine("ROOMS_LIST:" + sb);
+        }
+
+        private void sendLatestRoomPreviews() {
+            List<Message> latestList = MessageStore.loadLatestRoomMessagesForUser(username);
+            for (Message msg : latestList) {
+                String roomKey = msg.toUser();
+                if (roomKey == null || roomKey.isEmpty()) continue;
+                String previewContent = msg.recalled() ? "[RECALLED]" : sanitizePreviewContent(msg.content());
+                sendLine("LAST_ROOM_PREVIEW:" + roomKey + ":" + msg.fromUser() + ":"
+                        + msg.fromDisplay() + ":" + msg.sentAt() + ":" + previewContent);
+            }
+        }
+
+        private String sanitizePreviewContent(String content) {
+            if (content != null && content.startsWith("[FILE_DATA]:")) {
+                String[] fp = content.split(":", 3);
+                if (fp.length >= 2) {
+                    return "[FILE_DATA]:" + fp[1];
+                }
+            }
+            return content == null ? "" : content;
+        }
+
+        private void sendHistoryV3(String convKey, List<Message> history) {
+            if (history.isEmpty()) return;
+            sendLine("HISTORY_START:" + convKey);
+            for (Message msg : history) {
+                sendLine("HISTORY_MSG_V3:" + convKey + ":" + msg.id() + ":" + msg.fromUser() + ":"
+                        + msg.fromDisplay() + ":" + msg.sentAt() + ":" + msg.deliveryStatus() + ":"
+                        + (msg.recalled() ? "1" : "0") + ":" + msg.replyToId() + ":"
+                        + b64Enc(msg.replySender()) + ":" + b64Enc(msg.replyPreview()) + ":"
+                        + msg.reactions() + ":" + msg.content());
+            }
+            sendLine("HISTORY_END:" + convKey);
+        }
+
+        private void sendGroupHistory() {
+            List<Message> history = MessageStore.loadGroupHistory(username);
+            sendHistoryV3("GROUP", history);
         }
 
         private void sendLatestPrivatePreviews() {
@@ -361,27 +651,25 @@ public class ChatServer {
                 String otherUser = msg.fromUser().equals(username) ? msg.toUser() : msg.fromUser();
                 if (otherUser == null || otherUser.isEmpty()) continue;
 
-                String previewContent = msg.content();
-                if (previewContent != null && previewContent.startsWith("[FILE_DATA]:")) {
-                    String[] fp = previewContent.split(":", 3);
-                    if (fp.length >= 2) {
-                        previewContent = "[FILE_DATA]:" + fp[1];
-                    }
-                }
+                String previewContent = msg.recalled() ? "[RECALLED]" : sanitizePreviewContent(msg.content());
                 sendLine("LAST_PM_PREVIEW:" + otherUser + ":" + msg.fromUser() + ":"
                         + msg.fromDisplay() + ":" + msg.sentAt() + ":" + previewContent);
             }
         }
 
         private void sendPrivateHistory(String otherUser) {
-            List<Message> history = MessageStore.loadPrivateHistory(username, otherUser);
-            if (history.isEmpty()) return;
-            sendLine("HISTORY_START:" + otherUser);
-            for (Message msg : history) {
-                sendLine("HISTORY_MSG_V2:" + otherUser + ":" + msg.id() + ":" + msg.fromUser() + ":"
-                        + msg.fromDisplay() + ":" + msg.sentAt() + ":" + msg.reactions() + ":" + msg.content());
+            long maxDelivered = MessageStore.markPendingPrivateDelivered(otherUser, username);
+            if (maxDelivered > 0) {
+                sendTo(otherUser, "MSG_STATUS:" + username + ":" + maxDelivered + ":delivered");
             }
-            sendLine("HISTORY_END:" + otherUser);
+            List<Message> history = MessageStore.loadPrivateHistory(username, otherUser);
+            sendHistoryV3(otherUser, history);
+        }
+
+        private void sendRoomHistory(String roomKey) {
+            if (!MessageStore.isRoomMember(roomKey, username)) return;
+            List<Message> history = MessageStore.loadRoomHistory(roomKey, username);
+            sendHistoryV3(roomKey, history);
         }
 
         private void routeFilePacket(String line) {
@@ -395,13 +683,25 @@ public class ChatServer {
                 String dbContent = "[FILE_DATA]:" + fileName + ":" + b64Data;
                 long msgId;
                 if ("ALL".equalsIgnoreCase(to)) {
-                    msgId = MessageStore.saveGroupMessage(username, displayName, dbContent);
+                    String status = clients.size() > 1 ? "delivered" : "sent";
+                    msgId = MessageStore.saveGroupMessage(username, displayName, dbContent, -1L, null, null, status);
                     sendLine("MSG_ACK:GROUP:" + msgId);
+                    if ("delivered".equals(status)) sendLine("MSG_STATUS:GROUP:" + msgId + ":delivered");
                     String forward = "FILE_DATA_ID:" + msgId + ":" + username + ":" + to + ":" + fileName + ":" + b64Data;
                     broadcast(forward, username);
-                } else {
-                    msgId = MessageStore.savePrivateMessage(username, displayName, to, dbContent);
+                } else if (to.startsWith("ROOM_")) {
+                    if (!MessageStore.isRoomMember(to, username)) return;
+                    String status = isAnyOtherRoomMemberOnline(to, username) ? "delivered" : "sent";
+                    msgId = MessageStore.saveRoomMessage(to, username, displayName, dbContent, -1L, null, null, status);
                     sendLine("MSG_ACK:" + to + ":" + msgId);
+                    if ("delivered".equals(status)) sendLine("MSG_STATUS:" + to + ":" + msgId + ":delivered");
+                    String forward = "FILE_DATA_ID:" + msgId + ":" + username + ":" + to + ":" + fileName + ":" + b64Data;
+                    sendToRoom(to, forward, username);
+                } else {
+                    String status = clients.containsKey(to) ? "delivered" : "sent";
+                    msgId = MessageStore.savePrivateMessage(username, displayName, to, dbContent, -1L, null, null, status);
+                    sendLine("MSG_ACK:" + to + ":" + msgId);
+                    if ("delivered".equals(status)) sendLine("MSG_STATUS:" + to + ":" + msgId + ":delivered");
                     String forward = "FILE_DATA_ID:" + msgId + ":" + username + ":" + to + ":" + fileName + ":" + b64Data;
                     sendTo(to, forward);
                 }
@@ -409,6 +709,7 @@ public class ChatServer {
             }
 
             if ("ALL".equalsIgnoreCase(to)) broadcast(line, username);
+            else if (to.startsWith("ROOM_")) sendToRoom(to, line, username);
             else sendTo(to, line);
         }
 
