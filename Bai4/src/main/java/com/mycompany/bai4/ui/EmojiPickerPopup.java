@@ -4,6 +4,7 @@ import com.mycompany.bai4.util.ChatColor;
 import com.mycompany.bai4.util.EmojiManager;
 import com.mycompany.bai4.util.EmojiManager.Category;
 import com.mycompany.bai4.util.EmojiManager.EmojiItem;
+import com.mycompany.bai4.util.FluentIcons;
 
 import javax.swing.*;
 import javax.swing.border.CompoundBorder;
@@ -104,35 +105,7 @@ public class EmojiPickerPopup extends JPopupMenu {
         searchBox.setOpaque(false);
         searchBox.setBorder(new EmptyBorder(5, 10, 5, 8));
 
-        JLabel searchLens = new JLabel() {
-            private double getDeviceScale() {
-                var gc = getGraphicsConfiguration();
-                if (gc != null) return gc.getDefaultTransform().getScaleX();
-                return java.awt.Toolkit.getDefaultToolkit().getScreenResolution() / 96.0;
-            }
-            @Override
-            protected void paintComponent(Graphics g) {
-                double scale = getDeviceScale();
-                int w = getWidth(), h = getHeight();
-                int hiW = (int) Math.ceil(w * scale);
-                int hiH = (int) Math.ceil(h * scale);
-                java.awt.image.BufferedImage buffer = new java.awt.image.BufferedImage(hiW, hiH, java.awt.image.BufferedImage.TYPE_INT_ARGB);
-                Graphics2D g2 = buffer.createGraphics();
-                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_NORMALIZE);
-                g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
-                g2.scale(scale, scale);
-                g2.setColor(ChatColor.TEXT_SUB);
-                g2.setStroke(new BasicStroke(1.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-                g2.drawOval(2, 2, 9, 9);
-                g2.drawLine(10, 10, 14, 14);
-                g2.dispose();
-                Graphics2D gOut = (Graphics2D) g.create();
-                gOut.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-                gOut.drawImage(buffer, 0, 0, w, h, null);
-                gOut.dispose();
-            }
-        };
+        JLabel searchLens = new JLabel(FluentIcons.of(FluentIcons.Type.SEARCH, 15, FluentIcons.ICON_DEFAULT));
         searchLens.setPreferredSize(new Dimension(16, 16));
 
         searchField = new JTextField() {
@@ -156,9 +129,8 @@ public class EmojiPickerPopup extends JPopupMenu {
         searchField.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 12));
         searchField.setForeground(ChatColor.TEXT_MAIN);
 
-        clearSearchBtn = new JButton("✕");
-        clearSearchBtn.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 11));
-        clearSearchBtn.setForeground(ChatColor.TEXT_SUB);
+        clearSearchBtn = new JButton(FluentIcons.of(FluentIcons.Type.CLOSE, 13, FluentIcons.ICON_DEFAULT));
+        clearSearchBtn.setRolloverIcon(FluentIcons.of(FluentIcons.Type.CLOSE, 13, FluentIcons.ICON_ACTIVE, true));
         clearSearchBtn.setBorder(null);
         clearSearchBtn.setOpaque(false);
         clearSearchBtn.setContentAreaFilled(false);

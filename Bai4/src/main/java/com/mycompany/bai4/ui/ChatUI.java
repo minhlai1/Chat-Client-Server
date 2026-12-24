@@ -3,6 +3,7 @@ package com.mycompany.bai4.ui;
 import com.mycompany.bai4.util.ChatColor;
 import com.mycompany.bai4.util.ChatFile;
 import com.mycompany.bai4.util.ChatBubble;
+import com.mycompany.bai4.util.FluentIcons;
 import com.mycompany.bai4.client.ChatClient;
 
 import javax.imageio.ImageIO;
@@ -310,347 +311,6 @@ public class ChatUI extends JFrame {
         }
     }
 
-    /**
-     * Hệ thống Vector Icon chuẩn Fluent UI / Tabler Duotone (vẽ 100% bằng Graphics2D,
-     * sắc nét trên mọi độ phân giải, hỗ trợ HiDPI scaling, có lớp màu nền duotone + nét chính sắc sảo).
-     */
-    private static class ZaloVectorIcon implements Icon {
-        enum Type {
-            // Left NavBar
-            NAV_MESSAGE, NAV_CONTACTS, NAV_TASKS, NAV_CLOUD, NAV_SETTINGS,
-            // Header & Input Toolbar
-            SMILE, IMAGE, ATTACH, CARD, CUT, FORMAT, MORE,
-            CALL, VIDEO, SEARCH, PANEL_SPLIT, SEND_LIKE,
-            // Right Info Panel
-            BELL, PIN, GROUP_ADD, REMINDER, MEDIA_GALLERY, FILE_FOLDER
-        }
-
-        private final Type type;
-        private final int size;
-        private final Color color;
-        private final boolean hovered;
-
-        ZaloVectorIcon(Type type, int size, Color color) {
-            this(type, size, color, false);
-        }
-
-        ZaloVectorIcon(Type type, int size, Color color, boolean hovered) {
-            this.type = type;
-            this.size = size;
-            this.color = color;
-            this.hovered = hovered;
-        }
-
-        @Override public int getIconWidth() { return size; }
-        @Override public int getIconHeight() { return size; }
-
-        private Color withAlpha(Color c, int alpha) {
-            return new Color(c.getRed(), c.getGreen(), c.getBlue(), Math.max(0, Math.min(255, alpha)));
-        }
-
-        private Color darken(Color c, float factor) {
-            int r = Math.max(0, (int) (c.getRed() * (1f - factor)));
-            int g = Math.max(0, (int) (c.getGreen() * (1f - factor)));
-            int b = Math.max(0, (int) (c.getBlue() * (1f - factor)));
-            return new Color(r, g, b, c.getAlpha());
-        }
-
-        /** Lấy hệ số DPI scaling thực tế của màn hình */
-        private static double getDeviceScale(Component c) {
-            if (c != null) {
-                var gc = c.getGraphicsConfiguration();
-                if (gc != null) return gc.getDefaultTransform().getScaleX();
-            }
-            return Toolkit.getDefaultToolkit().getScreenResolution() / 96.0;
-        }
-
-        @Override
-        public void paintIcon(Component c, Graphics g, int x, int y) {
-            // ── HiDPI: Vẽ vào BufferedImage ở độ phân giải thực của màn hình ──
-            double scale = getDeviceScale(c);
-            int hiSize = (int) Math.ceil(size * scale);
-
-            BufferedImage buffer = new BufferedImage(hiSize, hiSize, BufferedImage.TYPE_INT_ARGB);
-            Graphics2D g2 = buffer.createGraphics();
-            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_NORMALIZE);
-            g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
-            g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-            g2.scale(scale, scale);
-
-            Color strokeCol = hovered ? darken(color, 0.12f) : color;
-            Color softFill  = withAlpha(strokeCol, hovered ? 58 : 34);
-            // Nét vẽ cân đối: mỏng hơn ở icon nhỏ, dày hơn ở icon lớn
-            float baseStroke = Math.max(1.2f, Math.min(1.5f, size * 0.07f));
-            g2.setStroke(new BasicStroke(baseStroke, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-
-            switch (type) {
-                // ── 1. Thanh điều hướng bên trái (NavBar Icons) ──
-                case NAV_MESSAGE -> {
-                    g2.setColor(withAlpha(strokeCol, hovered ? 75 : 42));
-                    g2.fillRoundRect(2, 3, size - 4, size - 7, 8, 8);
-                    g2.setColor(strokeCol);
-                    g2.drawRoundRect(2, 3, size - 4, size - 7, 8, 8);
-                    int[] px = {6, 10, 6};
-                    int[] py = {size - 4, size - 4, size - 1};
-                    g2.fillPolygon(px, py, 3);
-                    g2.drawLine(6, 8, size - 6, 8);
-                    g2.drawLine(6, 12, size - 9, 12);
-                }
-                case NAV_CONTACTS -> {
-                    g2.setColor(withAlpha(strokeCol, hovered ? 75 : 42));
-                    g2.fillRoundRect(4, 2, size - 7, size - 4, 5, 5);
-                    g2.setColor(strokeCol);
-                    g2.drawRoundRect(4, 2, size - 7, size - 4, 5, 5);
-                    g2.drawLine(2, 6, 4, 6);
-                    g2.drawLine(2, 11, 4, 11);
-                    g2.drawLine(2, 16, 4, 16);
-                    g2.fillOval(9, 6, 4, 4);
-                    g2.drawArc(7, 11, 8, 6, 0, 180);
-                }
-                case NAV_TASKS -> {
-                    g2.setColor(withAlpha(strokeCol, hovered ? 75 : 42));
-                    g2.fillRoundRect(3, 3, size - 6, size - 6, 6, 6);
-                    g2.setColor(strokeCol);
-                    g2.drawRoundRect(3, 3, size - 6, size - 6, 6, 6);
-                    g2.setStroke(new BasicStroke(2.0f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-                    g2.drawLine(7, size / 2 + 1, 10, size / 2 + 4);
-                    g2.drawLine(10, size / 2 + 4, size - 6, 8);
-                }
-                case NAV_CLOUD -> {
-                    GeneralPath cloud = new GeneralPath();
-                    cloud.moveTo(6, size - 5);
-                    cloud.lineTo(size - 5, size - 5);
-                    cloud.curveTo(size - 2, size - 5, size - 2, size - 11, size - 5, size - 11);
-                    cloud.curveTo(size - 5, 5, 9, 4, 8, 9);
-                    cloud.curveTo(3, 9, 3, size - 5, 6, size - 5);
-                    cloud.closePath();
-                    g2.setColor(withAlpha(strokeCol, hovered ? 75 : 42));
-                    g2.fill(cloud);
-                    g2.setColor(strokeCol);
-                    g2.draw(cloud);
-                }
-                case NAV_SETTINGS -> {
-                    int cx = size / 2;
-                    int cy = size / 2;
-                    g2.setColor(withAlpha(strokeCol, hovered ? 75 : 42));
-                    g2.fillOval(cx - 6, cy - 6, 12, 12);
-                    g2.setColor(strokeCol);
-                    g2.drawOval(cx - 6, cy - 6, 12, 12);
-                    g2.fillOval(cx - 2, cy - 2, 4, 4);
-                    for (int i = 0; i < 8; i++) {
-                        double a = Math.toRadians(i * 45);
-                        int x1 = cx + (int) Math.round(Math.cos(a) * 6);
-                        int y1 = cy + (int) Math.round(Math.sin(a) * 6);
-                        int x2 = cx + (int) Math.round(Math.cos(a) * 8.5);
-                        int y2 = cy + (int) Math.round(Math.sin(a) * 8.5);
-                        g2.drawLine(x1, y1, x2, y2);
-                    }
-                }
-
-                // ── 2. Thanh công cụ nhập tin nhắn (Input Toolbar Icons) ──
-                case SMILE -> {
-                    g2.setColor(withAlpha(ChatColor.ICON_EMOJI, hovered ? 75 : 45));
-                    g2.fillOval(2, 2, size - 4, size - 4);
-                    g2.setColor(strokeCol);
-                    g2.drawOval(2, 2, size - 4, size - 4);
-                    g2.fillOval(6, 7, 2, 2);
-                    g2.fillOval(size - 8, 7, 2, 2);
-                    g2.drawArc(6, 7, size - 12, size - 11, 200, 140);
-                }
-                case IMAGE -> {
-                    g2.setColor(softFill);
-                    g2.fillRoundRect(2, 3, size - 4, size - 6, 5, 5);
-                    g2.setColor(strokeCol);
-                    g2.drawRoundRect(2, 3, size - 4, size - 6, 5, 5);
-                    g2.setColor(ChatColor.ICON_EMOJI);
-                    g2.fillOval(5, 6, 3, 3);
-                    g2.setColor(strokeCol);
-                    int[] px = {3, 8, 12, size - 3};
-                    int[] py = {size - 4, 10, 13, 8};
-                    g2.drawPolyline(px, py, 4);
-                }
-                case ATTACH -> {
-                    g2.setColor(softFill);
-                    g2.fillRoundRect(3, 2, size - 6, size - 4, 6, 6);
-                    g2.setColor(strokeCol);
-                    g2.drawArc(6, 3, 7, 7, 0, 180);
-                    g2.drawLine(6, 6, 6, size - 6);
-                    g2.drawArc(6, size - 9, 5, 5, 180, 180);
-                    g2.drawLine(11, size - 6, 11, 7);
-                }
-                case CARD -> {
-                    g2.setColor(softFill);
-                    g2.fillRoundRect(2, 4, size - 4, size - 8, 5, 5);
-                    g2.setColor(strokeCol);
-                    g2.drawRoundRect(2, 4, size - 4, size - 8, 5, 5);
-                    g2.fillOval(5, 7, 4, 4);
-                    g2.drawLine(11, 8, size - 5, 8);
-                    g2.drawLine(11, 12, size - 6, 12);
-                }
-                case CUT -> {
-                    g2.setColor(softFill);
-                    g2.fillOval(2, size - 9, 6, 6);
-                    g2.fillOval(size - 8, size - 9, 6, 6);
-                    g2.setColor(strokeCol);
-                    g2.drawOval(2, size - 9, 6, 6);
-                    g2.drawOval(size - 8, size - 9, 6, 6);
-                    g2.drawLine(7, size - 5, size - 4, 3);
-                    g2.drawLine(size - 7, size - 5, 4, 3);
-                }
-                case FORMAT -> {
-                    g2.setColor(softFill);
-                    g2.fillRoundRect(2, 3, size - 4, size - 6, 5, 5);
-                    g2.setColor(strokeCol);
-                    g2.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
-                    g2.drawString("A", 3, size - 5);
-                    g2.setColor(ChatColor.ICON_CUT);
-                    g2.drawLine(12, size - 5, 16, 6);
-                }
-                case MORE -> {
-                    g2.setColor(softFill);
-                    g2.fillRoundRect(2, 4, size - 4, size - 8, 6, 6);
-                    g2.setColor(strokeCol);
-                    g2.fillOval(4, size / 2 - 1, 3, 3);
-                    g2.fillOval(size / 2 - 1, size / 2 - 1, 3, 3);
-                    g2.fillOval(size - 7, size / 2 - 1, 3, 3);
-                }
-
-                // ── 3. Thanh công cụ phía trên khung chat (Header Icons) ──
-                case CALL -> {
-                    GeneralPath phone = new GeneralPath();
-                    phone.moveTo(5, 4);
-                    phone.quadTo(3, 4, 3, 7);
-                    phone.quadTo(3, 15, 11, 15);
-                    phone.quadTo(14, 15, 14, 13);
-                    phone.lineTo(12, 11);
-                    phone.lineTo(10, 12);
-                    phone.quadTo(6, 11, 6, 8);
-                    phone.lineTo(7, 6);
-                    phone.closePath();
-                    g2.setColor(softFill);
-                    g2.fill(phone);
-                    g2.setColor(strokeCol);
-                    g2.draw(phone);
-                    g2.drawArc(9, 3, 6, 6, 0, 90);
-                }
-                case VIDEO -> {
-                    g2.setColor(softFill);
-                    g2.fillRoundRect(2, 5, size - 8, size - 10, 4, 4);
-                    int[] vx = {size - 6, size - 2, size - 2, size - 6};
-                    int[] vy = {8, 5, size - 5, size - 8};
-                    g2.fillPolygon(vx, vy, 4);
-                    g2.setColor(strokeCol);
-                    g2.drawRoundRect(2, 5, size - 8, size - 10, 4, 4);
-                    g2.drawPolygon(vx, vy, 4);
-                }
-                case SEARCH -> {
-                    g2.setColor(softFill);
-                    g2.fillOval(3, 3, size - 8, size - 8);
-                    g2.setColor(strokeCol);
-                    g2.drawOval(3, 3, size - 8, size - 8);
-                    g2.setStroke(new BasicStroke(2.0f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-                    g2.drawLine(size - 6, size - 6, size - 2, size - 2);
-                }
-                case PANEL_SPLIT -> {
-                    g2.setColor(softFill);
-                    g2.fillRoundRect(2, 3, size - 4, size - 6, 4, 4);
-                    g2.setColor(strokeCol);
-                    g2.drawRoundRect(2, 3, size - 4, size - 6, 4, 4);
-                    g2.setColor(withAlpha(strokeCol, 190));
-                    g2.fillRoundRect(size - 8, 4, 5, size - 8, 2, 2);
-                }
-                case SEND_LIKE -> {
-                    Color gold = hovered ? darken(ChatColor.ICON_EMOJI, 0.1f) : ChatColor.ICON_EMOJI;
-                    g2.setColor(withAlpha(gold, 65));
-                    int[] tx = {7, 10, 12, 12, 17, 16, 7};
-                    int[] ty = {8, 2, 2, 7, 7, 16, 16};
-                    g2.fillPolygon(tx, ty, 7);
-                    g2.setColor(gold);
-                    g2.fillRoundRect(2, 8, 4, 8, 2, 2);
-                    g2.drawPolygon(tx, ty, 7);
-                }
-
-                // ── 4. Bảng thông tin hội thoại bên phải (Right Info Panel Icons) ──
-                case BELL -> {
-                    g2.setColor(softFill);
-                    g2.fillArc(4, 3, size - 8, size - 6, 0, 180);
-                    g2.fillRect(4, size / 2, size - 8, 4);
-                    g2.setColor(strokeCol);
-                    g2.drawArc(4, 3, size - 8, size - 6, 0, 180);
-                    g2.drawLine(4, size / 2, 4, size - 5);
-                    g2.drawLine(size - 4, size / 2, size - 4, size - 5);
-                    g2.drawLine(2, size - 5, size - 2, size - 5);
-                    g2.fillArc(size / 2 - 2, size - 5, 4, 4, 180, 180);
-                }
-                case PIN -> {
-                    g2.setColor(softFill);
-                    g2.fillRoundRect(5, 3, size - 10, 7, 3, 3);
-                    g2.setColor(strokeCol);
-                    g2.drawRoundRect(5, 3, size - 10, 7, 3, 3);
-                    g2.drawLine(4, 10, size - 4, 10);
-                    g2.setStroke(new BasicStroke(2.0f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-                    g2.drawLine(size / 2, 10, size / 2, size - 2);
-                }
-                case GROUP_ADD -> {
-                    g2.setColor(softFill);
-                    g2.fillOval(4, 3, 6, 6);
-                    g2.fillArc(2, 10, 10, 7, 0, 180);
-                    g2.setColor(strokeCol);
-                    g2.drawOval(4, 3, 6, 6);
-                    g2.drawArc(2, 10, 10, 7, 0, 180);
-                    g2.setColor(ChatColor.ICON_CALL);
-                    g2.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-                    g2.drawLine(size - 6, 6, size - 2, 6);
-                    g2.drawLine(size - 4, 4, size - 4, 8);
-                }
-                case REMINDER -> {
-                    g2.setColor(softFill);
-                    g2.fillOval(2, 2, size - 4, size - 4);
-                    g2.setColor(strokeCol);
-                    g2.drawOval(2, 2, size - 4, size - 4);
-                    g2.drawLine(size / 2, 5, size / 2, size / 2);
-                    g2.drawLine(size / 2, size / 2, size - 5, size / 2 + 2);
-                }
-                case MEDIA_GALLERY -> {
-                    g2.setColor(softFill);
-                    g2.fillRoundRect(2, 3, size - 4, size - 6, 4, 4);
-                    g2.setColor(strokeCol);
-                    g2.drawRoundRect(2, 3, size - 4, size - 6, 4, 4);
-                    g2.setColor(ChatColor.ICON_EMOJI);
-                    g2.fillOval(5, 6, 3, 3);
-                    g2.setColor(strokeCol);
-                    int[] px = {3, 7, 11, size - 3};
-                    int[] py = {size - 4, 9, 12, 7};
-                    g2.drawPolyline(px, py, 4);
-                }
-                case FILE_FOLDER -> {
-                    GeneralPath folder = new GeneralPath();
-                    folder.moveTo(2, 5);
-                    folder.lineTo(7, 5);
-                    folder.lineTo(9, 7);
-                    folder.lineTo(size - 2, 7);
-                    folder.lineTo(size - 2, size - 3);
-                    folder.lineTo(2, size - 3);
-                    folder.closePath();
-                    g2.setColor(softFill);
-                    g2.fill(folder);
-                    g2.setColor(strokeCol);
-                    g2.draw(folder);
-                }
-            }
-
-            g2.dispose();
-
-            // ── Vẽ buffer HiDPI lên Graphics context, thu nhỏ về kích thước logical ──
-            Graphics2D gOut = (Graphics2D) g.create();
-            gOut.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-            gOut.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
-            gOut.drawImage(buffer, x, y, size, size, null);
-            gOut.dispose();
-        }
-    }
-
     // ══════════════════════════════════════════════════════════════════════════
     // Build UI (4 cột chuẩn Zalo PC)
     // ══════════════════════════════════════════════════════════════════════════
@@ -717,19 +377,23 @@ public class ChatUI extends JFrame {
 
         nav.add(avatarWrap);
         nav.add(Box.createVerticalStrut(10));
-        nav.add(navIcon(ZaloVectorIcon.Type.NAV_MESSAGE,  new Color(0xFFFFFF), "Tin nhắn", true));
-        nav.add(navIcon(ZaloVectorIcon.Type.NAV_CONTACTS, new Color(0x7CE7DF), "Danh bạ", false));
-        nav.add(navIcon(ZaloVectorIcon.Type.NAV_TASKS,    new Color(0xA7F3D0), "Công việc", false));
+        nav.add(navIcon(FluentIcons.Type.NAV_CHAT,     "Tin nhắn", true));
+        nav.add(navIcon(FluentIcons.Type.NAV_CONTACTS, "Danh bạ", false));
+        nav.add(navIcon(FluentIcons.Type.NAV_TASKS,    "Công việc", false));
         nav.add(Box.createVerticalGlue());
-        nav.add(navIcon(ZaloVectorIcon.Type.NAV_CLOUD,    new Color(0xBAE6FD), "Cloud của tôi", false));
-        nav.add(navIcon(ZaloVectorIcon.Type.NAV_SETTINGS, new Color(0xFDE68A), "Cài đặt (" + serverHost + ")", false));
+        nav.add(navIcon(FluentIcons.Type.NAV_CLOUD,    "Cloud của tôi", false));
+        nav.add(navIcon(FluentIcons.Type.NAV_SETTINGS, "Cài đặt (" + serverHost + ")", false));
 
         return nav;
     }
 
-    private JPanel navIcon(ZaloVectorIcon.Type iconType, Color tintColor, String tooltip, boolean active) {
+    private JPanel navIcon(FluentIcons.Type iconType, String tooltip, boolean active) {
         final boolean[] hovered = {false};
-        JLabel lbl = new JLabel(new ZaloVectorIcon(iconType, 22, active ? Color.WHITE : tintColor, false), SwingConstants.CENTER);
+        Icon normalIcon = active
+                ? FluentIcons.filled(iconType, 22, FluentIcons.ICON_NAV, false)
+                : FluentIcons.of(iconType, 22, new Color(255, 255, 255, 220), false);
+        Icon hoverIcon = FluentIcons.filled(iconType, 22, FluentIcons.ICON_NAV, true);
+        JLabel lbl = new JLabel(normalIcon, SwingConstants.CENTER);
 
         JPanel wrap = new JPanel(new BorderLayout()) {
             @Override protected void paintComponent(Graphics g) {
@@ -753,12 +417,12 @@ public class ChatUI extends JFrame {
         wrap.addMouseListener(new MouseAdapter() {
             @Override public void mouseEntered(MouseEvent e) {
                 hovered[0] = true;
-                lbl.setIcon(new ZaloVectorIcon(iconType, 22, Color.WHITE, true));
+                lbl.setIcon(hoverIcon);
                 wrap.repaint();
             }
             @Override public void mouseExited(MouseEvent e) {
                 hovered[0] = false;
-                lbl.setIcon(new ZaloVectorIcon(iconType, 22, active ? Color.WHITE : tintColor, false));
+                lbl.setIcon(normalIcon);
                 wrap.repaint();
             }
         });
@@ -791,7 +455,7 @@ public class ChatUI extends JFrame {
         searchWrap.setOpaque(false);
         searchWrap.setBorder(new EmptyBorder(6, 10, 6, 10));
 
-        JLabel searchIcon = new JLabel(new ZaloVectorIcon(ZaloVectorIcon.Type.SEARCH, 16, ChatColor.ICON_MSG));
+        JLabel searchIcon = new JLabel(FluentIcons.of(FluentIcons.Type.SEARCH, 16, FluentIcons.ICON_DEFAULT));
 
         JTextField searchField = new JTextField() {
             @Override protected void paintComponent(Graphics g) {
@@ -826,7 +490,7 @@ public class ChatUI extends JFrame {
         searchWrap.add(searchField, BorderLayout.CENTER);
 
         JButton createGroupSideBtn = createHeaderVectorButton(
-                ZaloVectorIcon.Type.GROUP_ADD, ChatColor.ICON_GROUP, "Tạo nhóm trò chuyện", false);
+                FluentIcons.Type.GROUP_ADD, "Tạo nhóm trò chuyện", false);
         createGroupSideBtn.setPreferredSize(new Dimension(32, 30));
         createGroupSideBtn.addActionListener(e -> openCreateGroupDialog());
 
@@ -1068,10 +732,10 @@ public class ChatUI extends JFrame {
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 4));
         actions.setOpaque(false);
 
-        JButton callBtn       = createHeaderVectorButton(ZaloVectorIcon.Type.CALL,        ChatColor.ICON_CALL,    "Cuộc gọi thoại", false);
-        JButton videoBtn      = createHeaderVectorButton(ZaloVectorIcon.Type.VIDEO,       ChatColor.ICON_VIDEO,   "Cuộc gọi video", false);
-        chatSearchBtn         = createHeaderVectorButton(ZaloVectorIcon.Type.SEARCH,      ChatColor.ICON_DEFAULT, "Tìm kiếm tin nhắn (Ctrl+F)", false);
-        JButton toggleInfoBtn = createHeaderVectorButton(ZaloVectorIcon.Type.PANEL_SPLIT, ChatColor.ACCENT,       "Thông tin hội thoại", true);
+        JButton callBtn       = createHeaderVectorButton(FluentIcons.Type.CALL,       "Cuộc gọi thoại", false);
+        JButton videoBtn      = createHeaderVectorButton(FluentIcons.Type.VIDEO,      "Cuộc gọi video", false);
+        chatSearchBtn         = createHeaderVectorButton(FluentIcons.Type.SEARCH,     "Tìm kiếm tin nhắn (Ctrl+F)", false);
+        JButton toggleInfoBtn = createHeaderVectorButton(FluentIcons.Type.PANEL_INFO, "Thông tin hội thoại", true);
 
         callBtn.addActionListener(e -> initiateCallFromHeader(false));
         videoBtn.addActionListener(e -> initiateCallFromHeader(true));
@@ -1080,8 +744,7 @@ public class ChatUI extends JFrame {
         toggleInfoBtn.addActionListener(e -> {
             boolean vis = !rightInfoPanel.isVisible();
             rightInfoPanel.setVisible(vis);
-            toggleInfoBtn.putClientProperty("activeState", vis);
-            toggleInfoBtn.repaint();
+            setHeaderButtonActive(toggleInfoBtn, vis);
         });
 
         actions.add(callBtn);
@@ -1128,13 +791,13 @@ public class ChatUI extends JFrame {
                 new MatteBorder(0, 0, 1, 0, ChatColor.DIVIDER),
                 new EmptyBorder(0, 8, 0, 8)));
 
-        JLabel stickerTool = createToolbarVectorIcon(ZaloVectorIcon.Type.SMILE,  ChatColor.ICON_EMOJI,   "Biểu tượng cảm xúc");
-        JLabel imageTool   = createToolbarVectorIcon(ZaloVectorIcon.Type.IMAGE,  ChatColor.ICON_IMAGE,   "Gửi hình ảnh (PNG, JPG, GIF...)");
-        JLabel attachTool  = createToolbarVectorIcon(ZaloVectorIcon.Type.ATTACH, ChatColor.ICON_ATTACH,  "Đính kèm Tệp");
-        JLabel cardTool    = createToolbarVectorIcon(ZaloVectorIcon.Type.CARD,   ChatColor.ICON_CARD,    "Gửi danh thiếp");
-        JLabel captureTool = createToolbarVectorIcon(ZaloVectorIcon.Type.CUT,    ChatColor.ICON_CUT,     "Chụp màn hình");
-        JLabel formatTool  = createToolbarVectorIcon(ZaloVectorIcon.Type.FORMAT, ChatColor.ICON_MSG,     "Định dạng tin nhắn");
-        JLabel moreTool    = createToolbarVectorIcon(ZaloVectorIcon.Type.MORE,   ChatColor.ICON_DEFAULT, "Tùy chọn khác");
+        JLabel stickerTool = createToolbarVectorIcon(FluentIcons.Type.EMOJI,      "Biểu tượng cảm xúc");
+        JLabel imageTool   = createToolbarVectorIcon(FluentIcons.Type.IMAGE,      "Gửi hình ảnh (PNG, JPG, GIF...)");
+        JLabel attachTool  = createToolbarVectorIcon(FluentIcons.Type.ATTACH,     "Đính kèm Tệp");
+        JLabel cardTool    = createToolbarVectorIcon(FluentIcons.Type.CARD,       "Gửi danh thiếp");
+        JLabel captureTool = createToolbarVectorIcon(FluentIcons.Type.SCREENSHOT, "Chụp màn hình");
+        JLabel formatTool  = createToolbarVectorIcon(FluentIcons.Type.FORMAT,     "Định dạng tin nhắn");
+        JLabel moreTool    = createToolbarVectorIcon(FluentIcons.Type.MORE,       "Tùy chọn khác");
 
         stickerTool.addMouseListener(new MouseAdapter() {
             @Override public void mouseClicked(MouseEvent e) { showEmojiPopup(stickerTool); }
@@ -1187,13 +850,13 @@ public class ChatUI extends JFrame {
         JPanel rightInputActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         rightInputActions.setOpaque(false);
 
-        JLabel inlineEmojiBtn = createToolbarVectorIcon(ZaloVectorIcon.Type.SMILE, ChatColor.ICON_EMOJI, "Chọn Emoji");
+        JLabel inlineEmojiBtn = createToolbarVectorIcon(FluentIcons.Type.EMOJI, "Chọn Emoji");
         inlineEmojiBtn.addMouseListener(new MouseAdapter() {
             @Override public void mouseClicked(MouseEvent e) { showEmojiPopup(inlineEmojiBtn); }
         });
 
-        Icon thumbIcon      = new ZaloVectorIcon(ZaloVectorIcon.Type.SEND_LIKE, 20, ChatColor.ICON_EMOJI, false);
-        Icon thumbHoverIcon = new ZaloVectorIcon(ZaloVectorIcon.Type.SEND_LIKE, 20, ChatColor.ICON_EMOJI, true);
+        Icon thumbIcon      = FluentIcons.of(FluentIcons.Type.SEND_LIKE, 20, FluentIcons.ICON_DEFAULT, false);
+        Icon thumbHoverIcon = FluentIcons.filled(FluentIcons.Type.SEND_LIKE, 20, FluentIcons.ICON_ACTIVE, true);
         sendOrLikeBtn = new JButton(thumbIcon);
         sendOrLikeBtn.setRolloverIcon(thumbHoverIcon);
         sendOrLikeBtn.setOpaque(false);
@@ -1256,7 +919,7 @@ public class ChatUI extends JFrame {
                 new MatteBorder(0, 0, 1, 0, ChatColor.DIVIDER),
                 new EmptyBorder(6, 16, 6, 16)));
 
-        JLabel icon = new JLabel(new ZaloVectorIcon(ZaloVectorIcon.Type.SEARCH, 16, ChatColor.ACCENT));
+        JLabel icon = new JLabel(FluentIcons.of(FluentIcons.Type.SEARCH, 16, FluentIcons.ICON_DEFAULT));
         chatSearchField = new JTextField();
         chatSearchField.setFont(ChatBubble.pickEmojiCapableFont(13));
         chatSearchField.putClientProperty("JTextField.placeholderText", "Tìm tin nhắn trong hội thoại...");
@@ -1364,11 +1027,23 @@ public class ChatUI extends JFrame {
         client.startCall(activeConversation, activeLabel, isVideo);
     }
 
-    private JButton createHeaderVectorButton(ZaloVectorIcon.Type type, Color iconColor, String tooltip, boolean initialActive) {
-        Icon normalIcon = new ZaloVectorIcon(type, 18, iconColor, false);
-        Icon hoverIcon  = new ZaloVectorIcon(type, 18, iconColor, true);
+    private static void setHeaderButtonActive(JButton btn, boolean active) {
+        if (btn == null) return;
+        btn.putClientProperty("activeState", active);
+        Icon activeIcon = (Icon) btn.getClientProperty("activeIcon");
+        Icon normalIcon = (Icon) btn.getClientProperty("normalIcon");
+        if (activeIcon != null && normalIcon != null) {
+            btn.setIcon(active ? activeIcon : normalIcon);
+        }
+        btn.repaint();
+    }
 
-        JButton btn = new JButton(normalIcon) {
+    private JButton createHeaderVectorButton(FluentIcons.Type type, String tooltip, boolean initialActive) {
+        Icon normalIcon = FluentIcons.of(type, 19, FluentIcons.ICON_DEFAULT, false);
+        Icon hoverIcon  = FluentIcons.of(type, 19, FluentIcons.ICON_ACTIVE, true);
+        Icon activeIcon = FluentIcons.filled(type, 19, FluentIcons.ICON_ACTIVE, false);
+
+        JButton btn = new JButton(initialActive ? activeIcon : normalIcon) {
             @Override protected void paintComponent(Graphics g) {
                 Boolean actProp = (Boolean) getClientProperty("activeState");
                 boolean isAct = (actProp != null) ? actProp : false;
@@ -1376,11 +1051,7 @@ public class ChatUI extends JFrame {
                 if (isAct || isHov) {
                     Graphics2D g2 = (Graphics2D) g.create();
                     g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                    if (isAct) {
-                        g2.setColor(ChatColor.SIDEBAR_SEL);
-                    } else {
-                        g2.setColor(new Color(iconColor.getRed(), iconColor.getGreen(), iconColor.getBlue(), 28));
-                    }
+                    g2.setColor(isAct ? ChatColor.SIDEBAR_SEL : new Color(0xEEF4FF));
                     g2.fillRoundRect(0, 0, getWidth(), getHeight(), 8, 8);
                     g2.dispose();
                 }
@@ -1388,6 +1059,8 @@ public class ChatUI extends JFrame {
             }
         };
         btn.putClientProperty("activeState", initialActive);
+        btn.putClientProperty("normalIcon", normalIcon);
+        btn.putClientProperty("activeIcon", activeIcon);
         btn.setRolloverIcon(hoverIcon);
         btn.setToolTipText(tooltip);
         btn.setContentAreaFilled(false);
@@ -1399,17 +1072,17 @@ public class ChatUI extends JFrame {
         return btn;
     }
 
-    private JLabel createToolbarVectorIcon(ZaloVectorIcon.Type type, Color color, String tooltip) {
+    private JLabel createToolbarVectorIcon(FluentIcons.Type type, String tooltip) {
         final boolean[] hovered = {false};
-        Icon normalIcon = new ZaloVectorIcon(type, 20, color, false);
-        Icon hoverIcon  = new ZaloVectorIcon(type, 20, color, true);
+        Icon normalIcon = FluentIcons.of(type, 20, FluentIcons.ICON_DEFAULT, false);
+        Icon hoverIcon  = FluentIcons.of(type, 20, FluentIcons.ICON_ACTIVE, true);
 
         JLabel lbl = new JLabel(normalIcon, SwingConstants.CENTER) {
             @Override protected void paintComponent(Graphics g) {
                 if (hovered[0]) {
                     Graphics2D g2 = (Graphics2D) g.create();
                     g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                    g2.setColor(new Color(color.getRed(), color.getGreen(), color.getBlue(), 26));
+                    g2.setColor(new Color(0xEEF4FF));
                     g2.fillRoundRect(0, 0, getWidth(), getHeight(), 8, 8);
                     g2.dispose();
                 }
@@ -1561,11 +1234,11 @@ public class ChatUI extends JFrame {
         };
         quickActions.setOpaque(false);
         quickActions.setAlignmentX(Component.CENTER_ALIGNMENT);
-        muteActionItem = buildCircleActionItem(ZaloVectorIcon.Type.BELL,      ChatColor.ICON_EMOJI, "<html><center>Tắt thông<br>báo</center></html>",
+        muteActionItem = buildCircleActionItem(FluentIcons.Type.BELL,      "<html><center>Tắt thông<br>báo</center></html>",
                 () -> toggleMuteConversation(activeConversation));
-        pinActionItem  = buildCircleActionItem(ZaloVectorIcon.Type.PIN,       ChatColor.ICON_CUT,   "<html><center>Ghim hội<br>thoại</center></html>",
+        pinActionItem  = buildCircleActionItem(FluentIcons.Type.PIN,       "<html><center>Ghim hội<br>thoại</center></html>",
                 () -> togglePinConversation(activeConversation));
-        JPanel createGroupItem = buildCircleActionItem(ZaloVectorIcon.Type.GROUP_ADD, ChatColor.ICON_GROUP, "<html><center>Tạo nhóm<br>trò chuyện</center></html>",
+        JPanel createGroupItem = buildCircleActionItem(FluentIcons.Type.GROUP_ADD, "<html><center>Tạo nhóm<br>trò chuyện</center></html>",
                 this::openCreateGroupDialog);
         muteActionTxt = (JLabel) muteActionItem.getClientProperty("labelRef");
         pinActionTxt  = (JLabel) pinActionItem.getClientProperty("labelRef");
@@ -1585,7 +1258,7 @@ public class ChatUI extends JFrame {
                 new EmptyBorder(12, INFO_PAD_X, 12, INFO_PAD_X)));
 
         JLabel reminderRow = new JLabel("Danh sách nhắc hẹn",
-                new ZaloVectorIcon(ZaloVectorIcon.Type.REMINDER, 18, ChatColor.ICON_CUT), SwingConstants.LEFT);
+                FluentIcons.of(FluentIcons.Type.REMINDER, 18, FluentIcons.ICON_DEFAULT), SwingConstants.LEFT);
         reminderRow.setIconTextGap(10);
         reminderRow.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 13));
         reminderRow.setForeground(ChatColor.TEXT_MAIN);
@@ -1594,7 +1267,7 @@ public class ChatUI extends JFrame {
         reminderRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, reminderRow.getPreferredSize().height));
 
         commonGroupRow = new JLabel("1 nhóm chung",
-                new ZaloVectorIcon(ZaloVectorIcon.Type.GROUP_ADD, 18, ChatColor.ICON_GROUP), SwingConstants.LEFT);
+                FluentIcons.of(FluentIcons.Type.GROUP_ADD, 18, FluentIcons.ICON_DEFAULT), SwingConstants.LEFT);
         commonGroupRow.setIconTextGap(10);
         commonGroupRow.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 13));
         commonGroupRow.setForeground(ChatColor.TEXT_MAIN);
@@ -1611,7 +1284,7 @@ public class ChatUI extends JFrame {
                 new EmptyBorder(12, INFO_PAD_X, 14, INFO_PAD_X)));
 
         JLabel mediaHeader = new JLabel("Ảnh/Video",
-                new ZaloVectorIcon(ZaloVectorIcon.Type.MEDIA_GALLERY, 18, ChatColor.ICON_IMAGE), SwingConstants.LEFT);
+                FluentIcons.of(FluentIcons.Type.MEDIA_GALLERY, 18, FluentIcons.ICON_DEFAULT), SwingConstants.LEFT);
         mediaHeader.setIconTextGap(8);
         mediaHeader.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 14));
         mediaHeader.setForeground(ChatColor.TEXT_MAIN);
@@ -1636,7 +1309,7 @@ public class ChatUI extends JFrame {
                 new EmptyBorder(12, INFO_PAD_X, 16, INFO_PAD_X));
 
         JLabel fileHeader = new JLabel("File",
-                new ZaloVectorIcon(ZaloVectorIcon.Type.FILE_FOLDER, 18, ChatColor.ICON_ATTACH), SwingConstants.LEFT);
+                FluentIcons.of(FluentIcons.Type.FILE_FOLDER, 18, FluentIcons.ICON_DEFAULT), SwingConstants.LEFT);
         fileHeader.setIconTextGap(8);
         fileHeader.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 14));
         fileHeader.setForeground(ChatColor.TEXT_MAIN);
@@ -1670,15 +1343,16 @@ public class ChatUI extends JFrame {
         return panel;
     }
 
-    private JPanel buildCircleActionItem(ZaloVectorIcon.Type iconType, Color color, String htmlText, Runnable onClick) {
+    private JPanel buildCircleActionItem(FluentIcons.Type iconType, String htmlText, Runnable onClick) {
         JPanel item = new JPanel();
         item.setLayout(new BoxLayout(item, BoxLayout.Y_AXIS));
         item.setOpaque(false);
         item.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
 
         final boolean[] hovered = {false};
-        Icon normalIcon = new ZaloVectorIcon(iconType, 18, color, false);
-        Icon hoverIcon  = new ZaloVectorIcon(iconType, 18, color, true);
+        Icon normalIcon = FluentIcons.of(iconType, 18, FluentIcons.ICON_DEFAULT, false);
+        Icon hoverIcon  = FluentIcons.of(iconType, 18, FluentIcons.ICON_ACTIVE, true);
+        Icon activeIcon = FluentIcons.filled(iconType, 18, FluentIcons.ICON_ACTIVE, false);
 
         JLabel circle = new JLabel(normalIcon, SwingConstants.CENTER) {
             @Override protected void paintComponent(Graphics g) {
@@ -1688,7 +1362,7 @@ public class ChatUI extends JFrame {
                 if (active) {
                     g2.setColor(new Color(0xDCEBFF));
                 } else if (hovered[0]) {
-                    g2.setColor(new Color(color.getRed(), color.getGreen(), color.getBlue(), 38));
+                    g2.setColor(new Color(0xE8F0FE));
                 } else {
                     g2.setColor(new Color(0xF0F2F5));
                 }
@@ -1708,18 +1382,21 @@ public class ChatUI extends JFrame {
         txt.setAlignmentX(Component.CENTER_ALIGNMENT);
         item.putClientProperty("labelRef", txt);
         item.putClientProperty("circleRef", circle);
+        item.putClientProperty("normalIcon", normalIcon);
+        item.putClientProperty("activeIcon", activeIcon);
 
         MouseAdapter hoverAdapter = new MouseAdapter() {
             @Override public void mouseEntered(MouseEvent e) {
                 hovered[0] = true;
                 circle.setIcon(hoverIcon);
-                txt.setForeground(ChatColor.TEXT_MAIN);
+                txt.setForeground(FluentIcons.ICON_ACTIVE);
                 circle.repaint();
             }
             @Override public void mouseExited(MouseEvent e) {
                 hovered[0] = false;
-                circle.setIcon(normalIcon);
-                txt.setForeground(ChatColor.TEXT_SUB);
+                boolean active = Boolean.TRUE.equals(item.getClientProperty("actionActive"));
+                circle.setIcon(active ? activeIcon : normalIcon);
+                txt.setForeground(active ? FluentIcons.ICON_ACTIVE : ChatColor.TEXT_SUB);
                 circle.repaint();
             }
             @Override public void mouseClicked(MouseEvent e) {
@@ -2111,20 +1788,27 @@ public class ChatUI extends JFrame {
     }
 
     private void updateRightPanelActionStates() {
-        if (muteActionItem != null && muteActionTxt != null) {
-            boolean muted = mutedConvs.contains(activeConversation);
-            muteActionItem.putClientProperty("actionActive", muted);
-            muteActionTxt.setText(muted ? "<html><center>Bật thông<br>báo</center></html>"
-                    : "<html><center>Tắt thông<br>báo</center></html>");
-            muteActionItem.repaint();
+        applyCircleActionState(muteActionItem, muteActionTxt, mutedConvs.contains(activeConversation),
+                "<html><center>Bật thông<br>báo</center></html>",
+                "<html><center>Tắt thông<br>báo</center></html>");
+        applyCircleActionState(pinActionItem, pinActionTxt, pinnedConvs.contains(activeConversation),
+                "<html><center>Bỏ ghim<br>hội thoại</center></html>",
+                "<html><center>Ghim hội<br>thoại</center></html>");
+    }
+
+    private static void applyCircleActionState(JPanel item, JLabel txt, boolean active,
+                                               String activeText, String inactiveText) {
+        if (item == null || txt == null) return;
+        item.putClientProperty("actionActive", active);
+        txt.setText(active ? activeText : inactiveText);
+        txt.setForeground(active ? FluentIcons.ICON_ACTIVE : ChatColor.TEXT_SUB);
+        JLabel circle = (JLabel) item.getClientProperty("circleRef");
+        Icon activeIcon = (Icon) item.getClientProperty("activeIcon");
+        Icon normalIcon = (Icon) item.getClientProperty("normalIcon");
+        if (circle != null && activeIcon != null && normalIcon != null) {
+            circle.setIcon(active ? activeIcon : normalIcon);
         }
-        if (pinActionItem != null && pinActionTxt != null) {
-            boolean pinned = pinnedConvs.contains(activeConversation);
-            pinActionItem.putClientProperty("actionActive", pinned);
-            pinActionTxt.setText(pinned ? "<html><center>Bỏ ghim<br>hội thoại</center></html>"
-                    : "<html><center>Ghim hội<br>thoại</center></html>");
-            pinActionItem.repaint();
-        }
+        item.repaint();
     }
 
     private void openCreateGroupDialog() {
@@ -2541,10 +2225,7 @@ public class ChatUI extends JFrame {
     private void openChatSearchBar() {
         if (chatSearchBar == null) return;
         chatSearchBar.setVisible(true);
-        if (chatSearchBtn != null) {
-            chatSearchBtn.putClientProperty("activeState", true);
-            chatSearchBtn.repaint();
-        }
+        setHeaderButtonActive(chatSearchBtn, true);
         chatSearchBar.revalidate();
         chatSearchField.requestFocusInWindow();
         chatSearchField.selectAll();
@@ -2554,10 +2235,7 @@ public class ChatUI extends JFrame {
     private void closeChatSearchBar() {
         if (chatSearchBar == null) return;
         chatSearchBar.setVisible(false);
-        if (chatSearchBtn != null) {
-            chatSearchBtn.putClientProperty("activeState", false);
-            chatSearchBtn.repaint();
-        }
+        setHeaderButtonActive(chatSearchBtn, false);
         clearAllSearchHighlights();
     }
 

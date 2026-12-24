@@ -2,6 +2,7 @@ package com.mycompany.bai4.ui;
 
 import com.mycompany.bai4.util.ChatColor;
 import com.mycompany.bai4.util.EmojiManager;
+import com.mycompany.bai4.util.FluentIcons;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -125,44 +126,21 @@ public class MessageReactionBar {
 
     private JLabel buildTriggerBadge() {
         final boolean[] hovered = {false};
-        JLabel badge = new JLabel() {
-            private double getDeviceScale() {
-                var gc = getGraphicsConfiguration();
-                if (gc != null) return gc.getDefaultTransform().getScaleX();
-                return java.awt.Toolkit.getDefaultToolkit().getScreenResolution() / 96.0;
-            }
+        Icon normalIcon = FluentIcons.of(FluentIcons.Type.REACTION_ADD, 14, FluentIcons.ICON_DEFAULT, false);
+        Icon hoverIcon  = FluentIcons.of(FluentIcons.Type.REACTION_ADD, 14, FluentIcons.ICON_ACTIVE, true);
+
+        JLabel badge = new JLabel(normalIcon, SwingConstants.CENTER) {
             @Override
             protected void paintComponent(Graphics g) {
-                double scale = getDeviceScale();
                 int w = getWidth(), h = getHeight();
-                int hiW = (int) Math.ceil(w * scale);
-                int hiH = (int) Math.ceil(h * scale);
-                java.awt.image.BufferedImage buffer = new java.awt.image.BufferedImage(hiW, hiH, java.awt.image.BufferedImage.TYPE_INT_ARGB);
-                Graphics2D g2 = buffer.createGraphics();
+                Graphics2D g2 = (Graphics2D) g.create();
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_NORMALIZE);
-                g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
-                g2.scale(scale, scale);
-
                 g2.setColor(hovered[0] ? new Color(0xF0F7FF) : Color.WHITE);
                 g2.fillRoundRect(0, 0, w - 1, h - 1, h, h);
                 g2.setColor(hovered[0] ? ChatColor.ACCENT : new Color(0xD0D7DE));
                 g2.drawRoundRect(0, 0, w - 1, h - 1, h, h);
-
-                int cx = w / 2;
-                int cy = h / 2;
-                g2.setColor(hovered[0] ? ChatColor.ACCENT : new Color(0x64748B));
-                g2.setStroke(new BasicStroke(1.3f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-                g2.drawOval(cx - 6, cy - 6, 12, 12);
-                g2.fillOval(cx - 3, cy - 2, 2, 2);
-                g2.fillOval(cx + 2, cy - 2, 2, 2);
-                g2.drawArc(cx - 3, cy - 2, 6, 5, 195, 150);
                 g2.dispose();
-
-                Graphics2D gOut = (Graphics2D) g.create();
-                gOut.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-                gOut.drawImage(buffer, 0, 0, w, h, null);
-                gOut.dispose();
+                super.paintComponent(g);
             }
         };
         badge.setPreferredSize(new Dimension(24, 22));
@@ -175,6 +153,7 @@ public class MessageReactionBar {
                 hovered[0] = true;
                 pointerInsideTarget = true;
                 hideTimer.stop();
+                badge.setIcon(hoverIcon);
                 badge.repaint();
                 showQuickReactionPopup();
             }
@@ -183,6 +162,7 @@ public class MessageReactionBar {
             public void mouseExited(MouseEvent e) {
                 hovered[0] = false;
                 pointerInsideTarget = false;
+                badge.setIcon(normalIcon);
                 badge.repaint();
                 hideTimer.restart();
             }
@@ -354,21 +334,18 @@ public class MessageReactionBar {
 
     private JLabel createMoreEmojiButton(MouseListener tracker) {
         final boolean[] hovered = {false};
-        JLabel btn = new JLabel() {
+        Icon normalIcon = FluentIcons.of(FluentIcons.Type.PLUS, 15, FluentIcons.ICON_DEFAULT, false);
+        Icon hoverIcon  = FluentIcons.of(FluentIcons.Type.PLUS, 15, FluentIcons.ICON_ACTIVE, true);
+
+        JLabel btn = new JLabel(normalIcon, SwingConstants.CENTER) {
             @Override
             protected void paintComponent(Graphics g) {
                 Graphics2D g2 = (Graphics2D) g.create();
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                 g2.setColor(hovered[0] ? new Color(0xE2E8F0) : new Color(0xF1F5F9));
                 g2.fillOval(2, 2, getWidth() - 4, getHeight() - 4);
-
-                g2.setColor(hovered[0] ? ChatColor.ACCENT : new Color(0x475569));
-                g2.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-                int cx = getWidth() / 2;
-                int cy = getHeight() / 2;
-                g2.drawLine(cx - 4, cy, cx + 4, cy);
-                g2.drawLine(cx, cy - 4, cx, cy + 4);
                 g2.dispose();
+                super.paintComponent(g);
             }
         };
         btn.setToolTipText("Chọn cảm xúc khác");
@@ -381,12 +358,14 @@ public class MessageReactionBar {
                 hovered[0] = true;
                 pointerInsidePopup = true;
                 hideTimer.stop();
+                btn.setIcon(hoverIcon);
                 btn.repaint();
             }
 
             @Override
             public void mouseExited(MouseEvent e) {
                 hovered[0] = false;
+                btn.setIcon(normalIcon);
                 btn.repaint();
             }
 

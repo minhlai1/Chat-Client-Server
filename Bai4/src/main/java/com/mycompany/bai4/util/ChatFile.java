@@ -655,28 +655,9 @@ public class ChatFile extends JPanel {
     }
 
     private JButton createVectorActionButton(boolean isFolder, String tooltip) {
-        JButton btn = new JButton() {
-            @Override
-            protected void paintComponent(Graphics g) {
-                super.paintComponent(g);
-                Graphics2D g2 = (Graphics2D) g.create();
-                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setColor(new Color(0x4A5568));
-                g2.setStroke(new BasicStroke(1.4f));
-                int cx = getWidth() / 2;
-                int cy = getHeight() / 2;
-                if (isFolder) {
-                    g2.drawRoundRect(cx - 7, cy - 4, 14, 10, 2, 2);
-                    g2.drawLine(cx - 7, cy - 6, cx - 2, cy - 6);
-                } else {
-                    g2.drawLine(cx, cy - 6, cx, cy + 3);
-                    g2.drawLine(cx - 4, cy - 1, cx, cy + 3);
-                    g2.drawLine(cx + 4, cy - 1, cx, cy + 3);
-                    g2.drawLine(cx - 6, cy + 6, cx + 6, cy + 6);
-                }
-                g2.dispose();
-            }
-        };
+        FluentIcons.Type iconType = isFolder ? FluentIcons.Type.FOLDER_OPEN : FluentIcons.Type.DOWNLOAD;
+        JButton btn = new JButton(FluentIcons.of(iconType, 15, FluentIcons.ICON_DEFAULT));
+        btn.setRolloverIcon(FluentIcons.of(iconType, 15, FluentIcons.ICON_ACTIVE, true));
         btn.setToolTipText(tooltip);
         btn.setOpaque(false);
         btn.setFocusPainted(false);
