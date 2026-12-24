@@ -281,6 +281,12 @@ public class ChatClient {
         sendLine("CREATE_ROOM:" + b64Enc(roomName.trim()) + ":" + csv);
     }
 
+    public void leaveRoom(String roomKey) {
+        if (roomKey != null && !roomKey.isBlank()) {
+            sendLine("LEAVE_ROOM:" + roomKey.trim());
+        }
+    }
+
     public void requestAllUsers() {
         sendLine("GET_ALL_USERS");
     }
@@ -781,6 +787,23 @@ public class ChatClient {
                     if (!m.trim().isEmpty()) members.add(m.trim());
                 }
                 SwingUtilities.invokeLater(() -> window.addOrUpdateRoom(roomKey, roomName, members));
+            }
+
+        } else if (line.startsWith("ROOM_LEFT:")) {
+            String roomKey = line.substring(10).trim();
+            SwingUtilities.invokeLater(() -> window.onRoomLeft(roomKey));
+
+        } else if (line.startsWith("ROOM_MEMBER_LEFT:")) {
+            String[] p = line.split(":", 5);
+            if (p.length == 5) {
+                String roomKey = p[1];
+                String leftUser = p[2];
+                String leftDN = b64Dec(p[3]);
+                List<String> remaining = new ArrayList<>();
+                for (String m : p[4].split(",")) {
+                    if (!m.trim().isEmpty()) remaining.add(m.trim());
+                }
+                SwingUtilities.invokeLater(() -> window.onRoomMemberLeft(roomKey, leftUser, leftDN, remaining));
             }
 
         } else if (line.startsWith("LAST_ROOM_PREVIEW:")) {

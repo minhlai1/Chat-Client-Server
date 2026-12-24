@@ -647,6 +647,40 @@ public class MessageStore {
         return false;
     }
 
+    public static synchronized boolean leaveRoom(String roomKey, String username) {
+        if (roomKey == null || roomKey.isBlank() || username == null || username.isBlank()) {
+            return false;
+        }
+        String delMember = "DELETE FROM chat_room_members WHERE room_key = ? AND username = ?";
+        String delPref   = "DELETE FROM user_conv_prefs WHERE username = ? AND conv_id = ?";
+        String delRoom   = "DELETE FROM chat_rooms WHERE room_key = ?";
+        try (Connection conn = DatabaseConnection.getConnection()) {
+            int affected;
+            try (PreparedStatement ps = conn.prepareStatement(delMember)) {
+                ps.setString(1, roomKey);
+                ps.setString(2, username);
+                affected = ps.executeUpdate();
+            }
+            if (affected <= 0) return false;
+
+            try (PreparedStatement ps = conn.prepareStatement(delPref)) {
+                ps.setString(1, username);
+                ps.setString(2, roomKey);
+                ps.executeUpdate();
+            }
+            if (getRoomMembers(roomKey).isEmpty()) {
+                try (PreparedStatement ps = conn.prepareStatement(delRoom)) {
+                    ps.setString(1, roomKey);
+                    ps.executeUpdate();
+                }
+            }
+            return true;
+        } catch (SQLException e) {
+            System.err.println("[MessageStore] Lỗi rời nhóm: " + e.getMessage());
+            return false;
+        }
+    }
+
     // ══════════════════════════════════════════════════════════════════════════
     // Ghim hội thoại & Tắt thông báo (User Conversation Prefs)
     // ══════════════════════════════════════════════════════════════════════════

@@ -261,6 +261,8 @@ public class ChatServer {
                 handleDeleteForMeCommand(line);
             } else if (line.startsWith("CREATE_ROOM:")) {
                 handleCreateRoomCommand(line);
+            } else if (line.startsWith("LEAVE_ROOM:")) {
+                handleLeaveRoomCommand(line.substring(11).trim());
             } else if (line.equals("GET_ALL_USERS")) {
                 sendAllRegisteredUsers();
             } else if (line.startsWith("MARK_SEEN:")) {
@@ -429,6 +431,19 @@ public class ChatServer {
             String packet = "ROOM_CREATED:" + room.roomKey() + ":" + b64Enc(room.name()) + ":"
                     + String.join(",", room.members());
             for (String member : room.members()) {
+                sendTo(member, packet);
+            }
+        }
+
+        private void handleLeaveRoomCommand(String roomKey) {
+            if (roomKey == null || !roomKey.startsWith("ROOM_")) return;
+            if (!MessageStore.leaveRoom(roomKey, username)) return;
+
+            sendLine("ROOM_LEFT:" + roomKey);
+            List<String> remaining = MessageStore.getRoomMembers(roomKey);
+            String packet = "ROOM_MEMBER_LEFT:" + roomKey + ":" + username + ":"
+                    + b64Enc(displayName) + ":" + String.join(",", remaining);
+            for (String member : remaining) {
                 sendTo(member, packet);
             }
         }
