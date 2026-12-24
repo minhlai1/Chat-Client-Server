@@ -235,9 +235,8 @@ public class ChatBubble extends JPanel {
         senderLbl.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 11));
         senderLbl.setForeground(ChatColor.ACCENT);
 
-        JLabel previewLbl = new JLabel(safePreview);
-        previewLbl.setFont(pickEmojiCapableFont(11));
-        previewLbl.setForeground(ChatColor.TEXT_SUB);
+        EmojiManager.SingleLineEmojiLabel previewLbl = new EmojiManager.SingleLineEmojiLabel(
+                safePreview, pickEmojiCapableFont(11), ChatColor.TEXT_SUB, 14);
 
         quote.add(senderLbl, BorderLayout.NORTH);
         quote.add(previewLbl, BorderLayout.SOUTH);

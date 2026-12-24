@@ -434,11 +434,13 @@ public class EmojiManager {
             if (is != null) {
                 BufferedImage raw = ImageIO.read(is);
                 if (raw != null) {
+                    Image smooth = raw.getScaledInstance(size, size, Image.SCALE_AREA_AVERAGING);
                     BufferedImage scaled = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
                     Graphics2D g2 = scaled.createGraphics();
                     g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+                    g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
                     g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                    g2.drawImage(raw, 0, 0, size, size, null);
+                    g2.drawImage(smooth, 0, 0, size, size, null);
                     g2.dispose();
                     return scaled;
                 }
@@ -446,6 +448,128 @@ public class EmojiManager {
         } catch (Exception ignored) {}
 
         return EmojiArtRenderer.render(unicode, size);
+    }
+
+    /**
+     * Component vẽ một dòng chữ kèm Twemoji màu sắc trên cùng baseline,
+     * tự động cắt gọn bằng "..." khi vượt quá chiều rộng khung chứa (dùng cho sidebar preview & reply quote).
+     */
+    public static class SingleLineEmojiLabel extends JComponent {
+        private String text = "";
+        private int emojiSize;
+        private List<TextSegment> segments = List.of();
+
+        public SingleLineEmojiLabel(String text, Font font, Color foreground, int emojiSize) {
+            this.emojiSize = Math.max(12, emojiSize);
+            setOpaque(false);
+            setFont(font);
+            setForeground(foreground);
+            setText(text);
+        }
+
+        public void setText(String text) {
+            this.text = (text == null) ? "" : text.replaceAll("[\\r\\n]+", " ");
+            this.segments = tokenizeMessage(this.text);
+            updateSizes();
+            revalidate();
+            repaint();
+        }
+
+        public String getText() {
+            return text;
+        }
+
+        private void updateSizes() {
+            Font f = getFont();
+            if (f == null) f = new Font(Font.SANS_SERIF, Font.PLAIN, 12);
+            FontMetrics fm = getFontMetrics(f);
+            int w = 0;
+            for (TextSegment seg : segments) {
+                if (seg.isEmoji()) {
+                    w += emojiSize + 2;
+                } else {
+                    w += fm.stringWidth(seg.content());
+                }
+            }
+            int h = Math.max(fm.getHeight(), emojiSize + 2);
+            setPreferredSize(new Dimension(Math.max(4, w + 2), h));
+            setMinimumSize(new Dimension(0, h));
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            if (segments.isEmpty()) return;
+
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+
+            Font f = getFont();
+            g2.setFont(f);
+            g2.setColor(getForeground());
+            FontMetrics fm = g2.getFontMetrics(f);
+
+            int availW = getWidth() > 0 ? getWidth() : Integer.MAX_VALUE;
+            int totalW = getPreferredSize().width - 2;
+            boolean needsEllipsis = totalW > availW;
+            int ellW = needsEllipsis ? fm.stringWidth("...") : 0;
+            int limitW = Math.max(0, availW - ellW);
+
+            int h = getHeight() > 0 ? getHeight() : getPreferredSize().height;
+            int baselineY = (h - fm.getHeight()) / 2 + fm.getAscent();
+            int iconY = (h - emojiSize) / 2;
+
+            int x = 0;
+            boolean truncated = false;
+
+            for (TextSegment seg : segments) {
+                if (seg.isEmoji()) {
+                    int step = emojiSize + 2;
+                    if (needsEllipsis && x + step > limitW) {
+                        truncated = true;
+                        break;
+                    }
+                    ImageIcon icon = getEmojiIcon(seg.content(), emojiSize);
+                    if (icon != null) {
+                        icon.paintIcon(this, g2, x + 1, iconY);
+                    }
+                    x += step;
+                } else {
+                    String s = seg.content();
+                    int sw = fm.stringWidth(s);
+                    if (!needsEllipsis || x + sw <= limitW) {
+                        g2.drawString(s, x, baselineY);
+                        x += sw;
+                    } else {
+                        int i = 0;
+                        StringBuilder fit = new StringBuilder();
+                        while (i < s.length()) {
+                            int cp = s.codePointAt(i);
+                            int cc = Character.charCount(cp);
+                            String next = s.substring(i, i + cc);
+                            int nw = fm.stringWidth(fit + next);
+                            if (x + nw > limitW) break;
+                            fit.append(next);
+                            i += cc;
+                        }
+                        if (fit.length() > 0) {
+                            String part = fit.toString();
+                            g2.drawString(part, x, baselineY);
+                            x += fm.stringWidth(part);
+                        }
+                        truncated = true;
+                        break;
+                    }
+                }
+            }
+
+            if (truncated) {
+                g2.drawString("...", x, baselineY);
+            }
+            g2.dispose();
+        }
     }
 
     private static String toCodePointHexFileName(String unicode) {

@@ -3,6 +3,7 @@ package com.mycompany.bai4.ui;
 import com.mycompany.bai4.util.ChatColor;
 import com.mycompany.bai4.util.ChatFile;
 import com.mycompany.bai4.util.ChatBubble;
+import com.mycompany.bai4.util.EmojiManager;
 import com.mycompany.bai4.util.FluentIcons;
 import com.mycompany.bai4.client.ChatClient;
 
@@ -106,7 +107,7 @@ public class ChatUI extends JFrame {
     private JButton          viewAllMediaBtn;
     private JPanel           replyBannerPanel;
     private JLabel           replyBannerTitleLbl;
-    private JLabel           replyBannerPreviewLbl;
+    private EmojiManager.SingleLineEmojiLabel replyBannerPreviewLbl;
     private JPanel           chatSearchBar;
     private JTextField       chatSearchField;
     private JLabel           chatSearchCountLbl;
@@ -656,15 +657,22 @@ public class ChatUI extends JFrame {
             boolean isPinned = pinnedConvs.contains(value.id);
             boolean isMuted  = mutedConvs.contains(value.id);
 
-            String titlePrefix = isPinned ? "📌 " : "";
-            JLabel nameLbl = new JLabel(titlePrefix + value.label);
+            JLabel nameLbl = new JLabel(value.label);
             nameLbl.setFont(ChatBubble.pickEmojiCapableFont(unread > 0 ? Font.BOLD : Font.PLAIN, 14));
             nameLbl.setForeground(ChatColor.TEXT_MAIN);
+            if (isPinned) {
+                nameLbl.setIcon(FluentIcons.of(FluentIcons.Type.PIN, 13, FluentIcons.ICON_ACTIVE));
+                nameLbl.setIconTextGap(4);
+            }
 
-            String timeStr = (isMuted ? "🔇 " : "") + lastMsgTime.getOrDefault(value.id, "");
+            String timeStr = lastMsgTime.getOrDefault(value.id, "");
             JLabel timeLbl = new JLabel(timeStr);
             timeLbl.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
             timeLbl.setForeground(ChatColor.TEXT_SUB);
+            if (isMuted) {
+                timeLbl.setIcon(FluentIcons.of(FluentIcons.Type.BELL, 12, ChatColor.TEXT_SUB));
+                timeLbl.setIconTextGap(3);
+            }
 
             topRow.add(nameLbl, BorderLayout.WEST);
             topRow.add(timeLbl, BorderLayout.EAST);
@@ -675,11 +683,13 @@ public class ChatUI extends JFrame {
             String defaultPreview = GROUP_ID.equals(value.id) ? "Nhóm chat chung"
                     : (value.group ? "Nhóm trò chuyện" : "Bắt đầu cuộc trò chuyện");
             String rawPreview = lastMsgPreview.getOrDefault(value.id, defaultPreview);
-            String safePreview = ChatBubble.truncateUnicodeSafe(rawPreview, PREVIEW_MAX_CODEPOINTS);
 
-            JLabel previewLbl = new JLabel(safePreview);
-            previewLbl.setFont(ChatBubble.pickEmojiCapableFont(unread > 0 ? Font.BOLD : Font.PLAIN, 12));
-            previewLbl.setForeground(unread > 0 ? ChatColor.TEXT_MAIN : ChatColor.TEXT_SUB);
+            EmojiManager.SingleLineEmojiLabel previewLbl = new EmojiManager.SingleLineEmojiLabel(
+                    rawPreview,
+                    ChatBubble.pickEmojiCapableFont(unread > 0 ? Font.BOLD : Font.PLAIN, 12),
+                    unread > 0 ? ChatColor.TEXT_MAIN : ChatColor.TEXT_SUB,
+                    15
+            );
 
             botRow.add(previewLbl, BorderLayout.CENTER);
             if (unread > 0) {
@@ -994,9 +1004,8 @@ public class ChatUI extends JFrame {
         replyBannerTitleLbl.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
         replyBannerTitleLbl.setForeground(ChatColor.ACCENT);
 
-        replyBannerPreviewLbl = new JLabel("");
-        replyBannerPreviewLbl.setFont(ChatBubble.pickEmojiCapableFont(12));
-        replyBannerPreviewLbl.setForeground(ChatColor.TEXT_SUB);
+        replyBannerPreviewLbl = new EmojiManager.SingleLineEmojiLabel(
+                "", ChatBubble.pickEmojiCapableFont(12), ChatColor.TEXT_SUB, 15);
 
         textCol.add(replyBannerTitleLbl,   BorderLayout.NORTH);
         textCol.add(replyBannerPreviewLbl, BorderLayout.SOUTH);
