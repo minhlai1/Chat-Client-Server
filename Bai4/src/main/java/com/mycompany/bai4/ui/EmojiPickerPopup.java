@@ -1,6 +1,7 @@
 package com.mycompany.bai4.ui;
 
 import com.mycompany.bai4.util.ChatColor;
+import com.mycompany.bai4.util.ChatFonts;
 import com.mycompany.bai4.util.EmojiManager;
 import com.mycompany.bai4.util.EmojiManager.Category;
 import com.mycompany.bai4.util.EmojiManager.EmojiItem;
@@ -116,7 +117,7 @@ public class EmojiPickerPopup extends JPopupMenu {
                     Graphics2D g2 = (Graphics2D) g.create();
                     g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
                     g2.setColor(ChatColor.TEXT_DIM);
-                    g2.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 12));
+                    g2.setFont(ChatFonts.regular(12));
                     g2.drawString("Tìm Emoji (vd: cười, vui, tim, heart, cờ...)", 2, getHeight() - 5);
                     g2.dispose();
                 }
@@ -126,7 +127,7 @@ public class EmojiPickerPopup extends JPopupMenu {
         searchField.setOpaque(false);
         searchField.setBackground(new Color(0, 0, 0, 0));
         searchField.putClientProperty("FlatLaf.style", "background:null");
-        searchField.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 12));
+        searchField.setFont(ChatFonts.regular(12));
         searchField.setForeground(ChatColor.TEXT_MAIN);
 
         clearSearchBtn = new JButton(FluentIcons.of(FluentIcons.Type.CLOSE, 13, FluentIcons.ICON_DEFAULT));
@@ -176,11 +177,11 @@ public class EmojiPickerPopup extends JPopupMenu {
         ));
 
         categoryTitleLbl = new JLabel(activeCategory.title);
-        categoryTitleLbl.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
+        categoryTitleLbl.setFont(ChatFonts.semibold(12));
         categoryTitleLbl.setForeground(ChatColor.TEXT_MAIN);
 
         countBadgeLbl = new JLabel();
-        countBadgeLbl.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
+        countBadgeLbl.setFont(ChatFonts.regular(11));
         countBadgeLbl.setForeground(ChatColor.TEXT_SUB);
 
         sectionHeader.add(categoryTitleLbl, BorderLayout.WEST);
@@ -209,7 +210,7 @@ public class EmojiPickerPopup extends JPopupMenu {
                 new EmptyBorder(5, 12, 5, 12)
         ));
         JLabel hintLbl = new JLabel("Nhấn để chèn vào vị trí con trỏ • Twemoji/OpenMoji (CC-BY 4.0)");
-        hintLbl.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 10));
+        hintLbl.setFont(ChatFonts.regular(10));
         hintLbl.setForeground(ChatColor.TEXT_SUB);
         footer.add(hintLbl, BorderLayout.WEST);
 
@@ -297,12 +298,12 @@ public class EmojiPickerPopup extends JPopupMenu {
             iconLbl.setAlignmentX(Component.CENTER_ALIGNMENT);
 
             JLabel msgLbl = new JLabel("Không tìm thấy Emoji phù hợp");
-            msgLbl.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 13));
+            msgLbl.setFont(ChatFonts.semibold(13));
             msgLbl.setForeground(ChatColor.TEXT_MAIN);
             msgLbl.setAlignmentX(Component.CENTER_ALIGNMENT);
 
             JLabel subLbl = new JLabel("Thử tìm với từ khóa khác (vd: cười, tim, like, hoa, cờ...)");
-            subLbl.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
+            subLbl.setFont(ChatFonts.regular(11));
             subLbl.setForeground(ChatColor.TEXT_SUB);
             subLbl.setAlignmentX(Component.CENTER_ALIGNMENT);
 

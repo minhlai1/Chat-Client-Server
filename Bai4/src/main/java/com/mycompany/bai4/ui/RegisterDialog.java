@@ -1,5 +1,7 @@
 package com.mycompany.bai4.ui;
 
+import com.mycompany.bai4.util.ChatFonts;
+
 import javax.swing.*;
 import javax.swing.border.*;
 import java.awt.*;
@@ -81,12 +83,12 @@ public class RegisterDialog extends JDialog {
         icon.setAlignmentX(Component.CENTER_ALIGNMENT);
 
         JLabel title = new JLabel("Tạo tài khoản");
-        title.setFont(new Font("Segoe UI", Font.BOLD, 24));
+        title.setFont(ChatFonts.bold(24));
         title.setForeground(Color.WHITE);
         title.setAlignmentX(Component.CENTER_ALIGNMENT);
 
         JLabel sub = new JLabel("Điền thông tin để đăng ký");
-        sub.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        sub.setFont(ChatFonts.regular(13));
         sub.setForeground(new Color(255, 255, 255, 180));
         sub.setAlignmentX(Component.CENTER_ALIGNMENT);
 
@@ -105,7 +107,7 @@ public class RegisterDialog extends JDialog {
         gc.gridx = 0; gc.fill = GridBagConstraints.HORIZONTAL; gc.weightx = 1;
 
         errorLabel = new JLabel(" ");
-        errorLabel.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        errorLabel.setFont(ChatFonts.regular(12));
         errorLabel.setForeground(ERROR_FG);
         errorLabel.setOpaque(true);
         errorLabel.setBackground(ERROR_BG);
@@ -193,7 +195,7 @@ public class RegisterDialog extends JDialog {
         block.setOpaque(false);
 
         JLabel lbl = new JLabel(labelText);
-        lbl.setFont(new Font("Segoe UI", Font.BOLD, 12));
+        lbl.setFont(ChatFonts.semibold(12));
         lbl.setForeground(TEXT_MAIN);
         block.add(lbl, BorderLayout.NORTH);
 
@@ -216,7 +218,7 @@ public class RegisterDialog extends JDialog {
         field.setBackground(new Color(0, 0, 0, 0));
         field.setBorder(BorderFactory.createEmptyBorder());
         field.putClientProperty("FlatLaf.style", "background:null");
-        field.setFont(new Font("Segoe UI", Font.PLAIN, 14));
+        field.setFont(ChatFonts.regular(14));
         field.setForeground(TEXT_MAIN);
         if (field instanceof JTextField tf) tf.setCaretColor(ACCENT);
         wrap.add(field, BorderLayout.CENTER);
@@ -235,7 +237,7 @@ public class RegisterDialog extends JDialog {
                 super.paintComponent(g);
             }
         };
-        btn.setFont(new Font("Segoe UI", Font.BOLD, 14));
+        btn.setFont(ChatFonts.semibold(14));
         btn.setForeground(Color.WHITE);
         btn.setOpaque(false);
         btn.setContentAreaFilled(false);
@@ -249,7 +251,7 @@ public class RegisterDialog extends JDialog {
 
     private JButton linkButton(String text) {
         JButton btn = new JButton(text);
-        btn.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        btn.setFont(ChatFonts.regular(12));
         btn.setForeground(TEXT_LINK);
         btn.setOpaque(false);
         btn.setBorderPainted(false);

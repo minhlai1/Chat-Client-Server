@@ -1,6 +1,7 @@
 package com.mycompany.bai4.ui;
 
 import com.mycompany.bai4.util.ChatColor;
+import com.mycompany.bai4.util.ChatFonts;
 import com.mycompany.bai4.util.EmojiManager;
 
 import javax.swing.*;
@@ -37,7 +38,7 @@ public class EmojiInputPane extends JTextPane {
 
         setEditorKit(new SingleLineEmojiEditorKit());
 
-        Font baseFont = new Font(Font.SANS_SERIF, Font.PLAIN, 14);
+        Font baseFont = ChatFonts.regular(14);
         setFont(baseFont);
         setForeground(ChatColor.TEXT_MAIN);
         setCaretColor(ChatColor.ACCENT);

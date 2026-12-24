@@ -481,7 +481,7 @@ public class EmojiManager {
 
         private void updateSizes() {
             Font f = getFont();
-            if (f == null) f = new Font(Font.SANS_SERIF, Font.PLAIN, 12);
+            if (f == null) f = ChatFonts.regular(12);
             FontMetrics fm = getFontMetrics(f);
             int w = 0;
             for (TextSegment seg : segments) {

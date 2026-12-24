@@ -52,9 +52,9 @@ public class ChatColor {
     public static final Color ICON_DEFAULT  = new Color(0x64748B); // Mặc định
     public static final Color ICON_HOVER_BG = new Color(0xF1F5F9); // Nền khi hover icon
 
-    public static final Font FONT_MAIN  = new Font("Segoe UI", Font.PLAIN, 14);
-    public static final Font FONT_BOLD  = new Font("Segoe UI", Font.BOLD,  14);
-    public static final Font FONT_SMALL = new Font("Segoe UI", Font.PLAIN, 12);
+    public static final Font FONT_MAIN  = ChatFonts.regular(14);
+    public static final Font FONT_BOLD  = ChatFonts.semibold(14);
+    public static final Font FONT_SMALL = ChatFonts.regular(12);
 
     private ChatColor() {}
 }

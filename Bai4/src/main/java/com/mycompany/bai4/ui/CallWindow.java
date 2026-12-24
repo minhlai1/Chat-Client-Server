@@ -2,6 +2,7 @@ package com.mycompany.bai4.ui;
 
 import com.mycompany.bai4.client.ChatClient;
 import com.mycompany.bai4.util.ChatColor;
+import com.mycompany.bai4.util.ChatFonts;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -128,7 +129,7 @@ public class CallWindow extends JDialog {
                 super.paintComponent(g);
             }
         };
-        avatarCircle.setFont(new Font("Segoe UI", Font.BOLD, 34));
+        avatarCircle.setFont(ChatFonts.bold(34));
         avatarCircle.setForeground(Color.WHITE);
         avatarCircle.setPreferredSize(new Dimension(116, 116));
         avatarCircle.setMinimumSize(new Dimension(116, 116));
@@ -136,7 +137,7 @@ public class CallWindow extends JDialog {
         avatarCircle.setAlignmentX(Component.CENTER_ALIGNMENT);
 
         JLabel nameLbl = new JLabel(peerDisplayName);
-        nameLbl.setFont(new Font("Segoe UI", Font.BOLD, 22));
+        nameLbl.setFont(ChatFonts.semibold(22));
         nameLbl.setForeground(Color.WHITE);
         nameLbl.setAlignmentX(Component.CENTER_ALIGNMENT);
 
@@ -144,12 +145,12 @@ public class CallWindow extends JDialog {
                 ? (videoCall ? "Cuộc gọi video đến..." : "Cuộc gọi thoại đến...")
                 : "Đang đổ chuông...";
         statusLabel = new JLabel(initStatus);
-        statusLabel.setFont(new Font("Segoe UI", Font.PLAIN, 14));
+        statusLabel.setFont(ChatFonts.regular(14));
         statusLabel.setForeground(new Color(0xB0C4DE));
         statusLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
 
         timerLabel = new JLabel("00:00");
-        timerLabel.setFont(new Font("Segoe UI", Font.BOLD, 16));
+        timerLabel.setFont(ChatFonts.semibold(16));
         timerLabel.setForeground(new Color(0x06C755));
         timerLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
         timerLabel.setVisible(false);
@@ -182,7 +183,7 @@ public class CallWindow extends JDialog {
         topOverlay.setBorder(new EmptyBorder(10, 16, 10, 16));
 
         JLabel peerTitle = new JLabel(peerDisplayName + "  •  Đã kết nối UDP");
-        peerTitle.setFont(new Font("Segoe UI", Font.BOLD, 14));
+        peerTitle.setFont(ChatFonts.semibold(14));
         peerTitle.setForeground(Color.WHITE);
 
         JPanel rightOverlay = new JPanel(new FlowLayout(FlowLayout.RIGHT, 12, 0));
@@ -281,7 +282,7 @@ public class CallWindow extends JDialog {
                 super.paintComponent(g);
             }
         };
-        btn.setFont(new Font("Segoe UI", Font.BOLD, 13));
+        btn.setFont(ChatFonts.semibold(13));
         btn.setBackground(bg);
         btn.setForeground(fg);
         btn.setOpaque(false);
@@ -424,7 +425,7 @@ public class CallWindow extends JDialog {
                 }
             } else if (placeholderText != null) {
                 g2.setColor(new Color(0x94A3B8));
-                g2.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+                g2.setFont(ChatFonts.regular(13));
                 FontMetrics fm = g2.getFontMetrics();
                 int tx = (getWidth() - fm.stringWidth(placeholderText)) / 2;
                 int ty = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();

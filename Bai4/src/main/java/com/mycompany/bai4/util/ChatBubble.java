@@ -190,16 +190,12 @@ public class ChatBubble extends JPanel {
         statusLbl = new JLabel("", SwingConstants.CENTER) {
             @Override
             protected void paintComponent(Graphics g) {
-                if (getText().isEmpty()) return;
-                Graphics2D g2 = (Graphics2D) g.create();
-                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setColor("seen".equals(ChatBubble.this.deliveryStatus) ? ChatColor.ACCENT : new Color(0x9AA2AC));
-                g2.fillRoundRect(0, 0, getWidth(), getHeight(), getHeight(), getHeight());
-                g2.dispose();
-                super.paintComponent(g);
+                Color bg = "seen".equals(ChatBubble.this.deliveryStatus)
+                        ? ChatColor.ACCENT : new Color(0x9AA2AC);
+                ChatFonts.paintDeliveryStatusPill(g, this, bg);
             }
         };
-        statusLbl.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 10));
+        statusLbl.setFont(ChatFonts.regular(10));
         statusLbl.setForeground(Color.WHITE);
         statusLbl.setBorder(new EmptyBorder(2, 8, 2, 8));
         statusRow.add(statusLbl);
@@ -285,11 +281,11 @@ public class ChatBubble extends JPanel {
         quote.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
 
         JLabel senderLbl = new JLabel(replySender);
-        senderLbl.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 11));
+        senderLbl.setFont(ChatFonts.semibold(11));
         senderLbl.setForeground(ChatColor.ACCENT);
 
         EmojiManager.SingleLineEmojiLabel previewLbl = new EmojiManager.SingleLineEmojiLabel(
-                safePreview, pickEmojiCapableFont(11), ChatColor.TEXT_SUB, 14);
+                safePreview, ChatFonts.regular(12), ChatColor.TEXT_SUB, 14);
 
         quote.add(senderLbl, BorderLayout.NORTH);
         quote.add(previewLbl, BorderLayout.SOUTH);
@@ -313,7 +309,7 @@ public class ChatBubble extends JPanel {
         JPanel footer = new JPanel(new BorderLayout());
         footer.setOpaque(false);
         JLabel timeLbl = new JLabel(timeLabel);
-        timeLbl.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
+        timeLbl.setFont(ChatFonts.regular(11));
         timeLbl.setForeground(ChatColor.TEXT_SUB);
         footer.add(timeLbl, BorderLayout.WEST);
         return footer;
@@ -355,7 +351,7 @@ public class ChatBubble extends JPanel {
         refreshStatusPill();
 
         JLabel recalledLbl = new JLabel("Tin nhắn đã được thu hồi");
-        recalledLbl.setFont(new Font(Font.SANS_SERIF, Font.ITALIC, 13));
+        recalledLbl.setFont(ChatFonts.italic(13));
         recalledLbl.setForeground(ChatColor.TEXT_SUB);
         recalledLbl.setBorder(new EmptyBorder(0, 0, 0, 6));
         bubbleBody.add(recalledLbl, BorderLayout.CENTER);
@@ -747,11 +743,11 @@ public class ChatBubble extends JPanel {
     }
 
     public static Font pickEmojiCapableFont(int size) {
-        return new Font(Font.SANS_SERIF, Font.PLAIN, size);
+        return ChatFonts.regular(size);
     }
 
     public static Font pickEmojiCapableFont(int style, int size) {
-        return new Font(Font.SANS_SERIF, style, size);
+        return ChatFonts.of(style, size);
     }
 
     public static String formatPreviewContent(String rawContent) {
@@ -816,7 +812,7 @@ public class ChatBubble extends JPanel {
                 super.paintComponent(g);
             }
         };
-        badge.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
+        badge.setFont(ChatFonts.regular(11));
         badge.setForeground(new Color(0x7589A3));
         badge.setBorder(new EmptyBorder(2, 6, 2, 6));
         badge.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));

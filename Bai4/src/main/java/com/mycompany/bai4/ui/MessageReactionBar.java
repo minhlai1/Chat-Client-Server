@@ -1,6 +1,7 @@
 package com.mycompany.bai4.ui;
 
 import com.mycompany.bai4.util.ChatColor;
+import com.mycompany.bai4.util.ChatFonts;
 import com.mycompany.bai4.util.EmojiManager;
 import com.mycompany.bai4.util.FluentIcons;
 
@@ -538,7 +539,7 @@ public class MessageReactionBar {
         JLabel countLbl = null;
         if (entry.count() >= 1) {
             countLbl = new JLabel(String.valueOf(entry.count()));
-            countLbl.setFont(new Font(Font.SANS_SERIF, reactedByMe ? Font.BOLD : Font.PLAIN, 11));
+            countLbl.setFont(reactedByMe ? ChatFonts.semibold(11) : ChatFonts.regular(11));
             countLbl.setForeground(reactedByMe ? ChatColor.ACCENT : ChatColor.TEXT_MAIN);
             pill.add(countLbl);
         }
@@ -596,7 +597,7 @@ public class MessageReactionBar {
         content.setLayout(new BoxLayout(content, BoxLayout.Y_AXIS));
 
         JLabel header = new JLabel("Biểu cảm trên tin nhắn");
-        header.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
+        header.setFont(ChatFonts.semibold(12));
         header.setForeground(ChatColor.TEXT_MAIN);
         header.setBorder(new EmptyBorder(0, 0, 6, 0));
         content.add(header);
@@ -611,7 +612,7 @@ public class MessageReactionBar {
                         ? (u.displayName() + " (Bạn)")
                         : u.displayName();
                 JLabel nameLbl = new JLabel(nameText);
-                nameLbl.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 12));
+                nameLbl.setFont(ChatFonts.regular(12));
                 nameLbl.setForeground(ChatColor.TEXT_MAIN);
 
                 JLabel emLbl = new JLabel(EmojiManager.getEmojiIcon(entry.emoji(), 16));

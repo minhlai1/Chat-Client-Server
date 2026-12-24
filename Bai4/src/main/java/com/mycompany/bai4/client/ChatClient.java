@@ -5,6 +5,7 @@ import com.mycompany.bai4.net.UdpCallEngine;
 import com.mycompany.bai4.ui.CallWindow;
 import com.mycompany.bai4.ui.ChatUI;
 import com.mycompany.bai4.ui.LoginDialog;
+import com.mycompany.bai4.util.ChatFonts;
 import com.mycompany.bai4.ui.RegisterDialog;
 import com.mycompany.bai4.server.ChatServer;
 
@@ -40,6 +41,7 @@ public class ChatClient {
      */
     public static void setupFlatLaf() {
         FlatLightLaf.setup();
+        UIManager.put("defaultFont", ChatFonts.regular(13));
         UIManager.put("Component.accentColor", new Color(0x0068FF));
         UIManager.put("Component.focusColor", new Color(0x0068FF));
         UIManager.put("Component.focusedBorderColor", new Color(0x0068FF));

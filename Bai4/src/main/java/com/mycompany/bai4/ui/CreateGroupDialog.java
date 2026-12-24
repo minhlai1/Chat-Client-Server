@@ -1,6 +1,7 @@
 package com.mycompany.bai4.ui;
 
 import com.mycompany.bai4.util.ChatColor;
+import com.mycompany.bai4.util.ChatFonts;
 
 import javax.swing.*;
 import javax.swing.border.CompoundBorder;
@@ -50,24 +51,24 @@ public class CreateGroupDialog extends JDialog {
                 new EmptyBorder(14, 16, 12, 16)));
 
         JLabel titleLbl = new JLabel("Tên nhóm trò chuyện");
-        titleLbl.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 13));
+        titleLbl.setFont(ChatFonts.semibold(13));
         titleLbl.setForeground(ChatColor.TEXT_MAIN);
         titleLbl.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         nameField = new JTextField();
-        nameField.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 13));
+        nameField.setFont(ChatFonts.regular(13));
         nameField.putClientProperty("JTextField.placeholderText", "Nhập tên nhóm...");
         nameField.putClientProperty("FlatLaf.style", "arc:8; margin:4,8,4,8");
         nameField.setAlignmentX(Component.LEFT_ALIGNMENT);
         nameField.setMaximumSize(new Dimension(Integer.MAX_VALUE, 36));
 
         JLabel memberHeader = new JLabel("Chọn thành viên tham gia");
-        memberHeader.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 13));
+        memberHeader.setFont(ChatFonts.semibold(13));
         memberHeader.setForeground(ChatColor.TEXT_MAIN);
         memberHeader.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         searchField = new JTextField();
-        searchField.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 12));
+        searchField.setFont(ChatFonts.regular(12));
         searchField.putClientProperty("JTextField.placeholderText", "Tìm kiếm thành viên...");
         searchField.putClientProperty("FlatLaf.style", "arc:8; margin:3,8,3,8");
         searchField.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -102,7 +103,7 @@ public class CreateGroupDialog extends JDialog {
         footer.setBorder(new MatteBorder(1, 0, 0, 0, ChatColor.DIVIDER));
 
         JButton cancelBtn = new JButton("Hủy");
-        cancelBtn.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 13));
+        cancelBtn.setFont(ChatFonts.regular(13));
         cancelBtn.setFocusPainted(false);
         cancelBtn.putClientProperty("FlatLaf.style", "arc:8");
         cancelBtn.addActionListener(e -> {
@@ -111,7 +112,7 @@ public class CreateGroupDialog extends JDialog {
         });
 
         JButton createBtn = new JButton("Tạo nhóm");
-        createBtn.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 13));
+        createBtn.setFont(ChatFonts.semibold(13));
         createBtn.setFocusPainted(false);
         createBtn.putClientProperty("FlatLaf.style",
                 "arc:8; background:#0068FF; hoverBackground:#0056D6; pressedBackground:#0046B0; foreground:#FFFFFF; borderWidth:0");
@@ -139,7 +140,7 @@ public class CreateGroupDialog extends JDialog {
             }
             JCheckBox cb = new JCheckBox(dn + " (" + un + ")");
             cb.setOpaque(false);
-            cb.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 13));
+            cb.setFont(ChatFonts.regular(13));
             cb.setForeground(ChatColor.TEXT_MAIN);
             cb.setSelected(selectedUsernames.contains(un));
             cb.setBorder(new EmptyBorder(6, 4, 6, 4));

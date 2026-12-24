@@ -1,6 +1,7 @@
 package com.mycompany.bai4.ui;
 
 import com.mycompany.bai4.server.ChatServer;
+import com.mycompany.bai4.util.ChatFonts;
 
 import javax.swing.*;
 import javax.swing.border.*;
@@ -90,12 +91,12 @@ public class LoginDialog extends JDialog {
         iconLbl.setAlignmentX(Component.CENTER_ALIGNMENT);
 
         JLabel titleLbl = new JLabel("Chat App");
-        titleLbl.setFont(new Font("Segoe UI", Font.BOLD, 26));
+        titleLbl.setFont(ChatFonts.bold(26));
         titleLbl.setForeground(Color.WHITE);
         titleLbl.setAlignmentX(Component.CENTER_ALIGNMENT);
 
         JLabel subLbl = new JLabel("Đăng nhập để tiếp tục");
-        subLbl.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        subLbl.setFont(ChatFonts.regular(13));
         subLbl.setForeground(new Color(255, 255, 255, 180));
         subLbl.setAlignmentX(Component.CENTER_ALIGNMENT);
 
@@ -116,7 +117,7 @@ public class LoginDialog extends JDialog {
 
         // Error label
         errorLabel = new JLabel(" ");
-        errorLabel.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        errorLabel.setFont(ChatFonts.regular(12));
         errorLabel.setForeground(ERROR_FG);
         errorLabel.setOpaque(true);
         errorLabel.setBackground(ERROR_BG);
@@ -202,7 +203,7 @@ public class LoginDialog extends JDialog {
         block.setOpaque(false);
 
         JLabel lbl = new JLabel(labelText);
-        lbl.setFont(new Font("Segoe UI", Font.BOLD, 12));
+        lbl.setFont(ChatFonts.semibold(12));
         lbl.setForeground(TEXT_MAIN);
         block.add(lbl, BorderLayout.NORTH);
 
@@ -225,7 +226,7 @@ public class LoginDialog extends JDialog {
         field.setBackground(new Color(0, 0, 0, 0));
         field.setBorder(BorderFactory.createEmptyBorder());
         field.putClientProperty("FlatLaf.style", "background:null");
-        field.setFont(new Font("Segoe UI", Font.PLAIN, 14));
+        field.setFont(ChatFonts.regular(14));
         field.setForeground(TEXT_MAIN);
         if (field instanceof JTextField tf) tf.setCaretColor(ACCENT);
         wrap.add(field, BorderLayout.CENTER);
@@ -244,7 +245,7 @@ public class LoginDialog extends JDialog {
                 super.paintComponent(g);
             }
         };
-        btn.setFont(new Font("Segoe UI", Font.BOLD, 14));
+        btn.setFont(ChatFonts.semibold(14));
         btn.setForeground(Color.WHITE);
         btn.setOpaque(false);
         btn.setContentAreaFilled(false);
@@ -258,7 +259,7 @@ public class LoginDialog extends JDialog {
 
     private JButton linkButton(String text) {
         JButton btn = new JButton(text);
-        btn.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        btn.setFont(ChatFonts.regular(12));
         btn.setForeground(TEXT_LINK);
         btn.setOpaque(false);
         btn.setBorderPainted(false);

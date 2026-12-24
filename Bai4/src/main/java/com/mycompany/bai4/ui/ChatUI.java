@@ -2,6 +2,7 @@ package com.mycompany.bai4.ui;
 
 import com.mycompany.bai4.util.ChatColor;
 import com.mycompany.bai4.util.ChatFile;
+import com.mycompany.bai4.util.ChatFonts;
 import com.mycompany.bai4.util.ChatBubble;
 import com.mycompany.bai4.util.EmojiManager;
 import com.mycompany.bai4.util.FluentIcons;
@@ -257,7 +258,7 @@ public class ChatUI extends JFrame {
                 g2.setColor(bg);
                 g2.fillOval(0, 0, size - 1, size - 1);
                 g2.setColor(Color.WHITE);
-                g2.setFont(new Font(Font.SANS_SERIF, Font.BOLD, Math.max(11, size / 3)));
+                g2.setFont(ChatFonts.bold(Math.max(11, size / 3)));
                 FontMetrics fm = g2.getFontMetrics();
                 int x = (size - fm.stringWidth(initials)) / 2;
                 int y = (size - fm.getHeight()) / 2 + fm.getAscent();
@@ -280,7 +281,7 @@ public class ChatUI extends JFrame {
         UnreadBadge(int count, boolean muted) {
             super(count > 99 ? "5+" : String.valueOf(count), SwingConstants.CENTER);
             this.muted = muted;
-            setFont(new Font(Font.SANS_SERIF, Font.BOLD, 10));
+            setFont(ChatFonts.semibold(10));
             setForeground(Color.WHITE);
             setOpaque(false);
             int w = count > 9 ? 22 : 18;
@@ -476,7 +477,7 @@ public class ChatUI extends JFrame {
         searchField.setOpaque(false);
         searchField.setBackground(new Color(0, 0, 0, 0));
         searchField.putClientProperty("FlatLaf.style", "background:null");
-        searchField.setFont(ChatBubble.pickEmojiCapableFont(12));
+        searchField.setFont(ChatFonts.regular(13));
         searchField.setForeground(ChatColor.TEXT_MAIN);
         searchField.getDocument().addDocumentListener(new DocumentListener() {
             public void insertUpdate(DocumentEvent e)  { updateFilter(); }
@@ -499,11 +500,12 @@ public class ChatUI extends JFrame {
         searchRow.add(searchWrap,         BorderLayout.CENTER);
         searchRow.add(createGroupSideBtn, BorderLayout.EAST);
 
-        JPanel filterRow = new JPanel(new BorderLayout());
+        JPanel filterRow = new JPanel(new BorderLayout(8, 0));
         filterRow.setBackground(ChatColor.BG_SIDEBAR);
-        filterRow.setBorder(new EmptyBorder(2, 12, 0, 12));
+        filterRow.setBorder(new EmptyBorder(2, 14, 0, 12));
 
-        JPanel leftTabs = new JPanel(new FlowLayout(FlowLayout.LEFT, 14, 0));
+        JPanel leftTabs = new JPanel();
+        leftTabs.setLayout(new BoxLayout(leftTabs, BoxLayout.X_AXIS));
         leftTabs.setOpaque(false);
 
         JLabel tabAll    = new JLabel("Tất cả");
@@ -516,6 +518,8 @@ public class ChatUI extends JFrame {
                 filterUnreadOnly = false;
                 styleFilterTab(tabAll, true);
                 styleFilterTab(tabUnread, false);
+                leftTabs.revalidate();
+                leftTabs.repaint();
                 refreshConversationListModel();
             }
         });
@@ -524,15 +528,18 @@ public class ChatUI extends JFrame {
                 filterUnreadOnly = true;
                 styleFilterTab(tabAll, false);
                 styleFilterTab(tabUnread, true);
+                leftTabs.revalidate();
+                leftTabs.repaint();
                 refreshConversationListModel();
             }
         });
 
         leftTabs.add(tabAll);
+        leftTabs.add(Box.createHorizontalStrut(14));
         leftTabs.add(tabUnread);
 
-        JLabel categoryLbl = new JLabel("Phân loại v   ...");
-        categoryLbl.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 12));
+        JLabel categoryLbl = new JLabel("Phân loại");
+        categoryLbl.setFont(ChatFonts.regular(12));
         categoryLbl.setForeground(ChatColor.TEXT_SUB);
         categoryLbl.setBorder(new EmptyBorder(0, 0, 6, 0));
 
@@ -604,11 +611,11 @@ public class ChatUI extends JFrame {
     }
 
     private void styleFilterTab(JLabel lbl, boolean selected) {
-        lbl.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
+        lbl.setFont(selected ? ChatFonts.semibold(13) : ChatFonts.regular(13));
         lbl.setForeground(selected ? ChatColor.ACCENT : ChatColor.TEXT_SUB);
         lbl.setBorder(selected
-                ? new CompoundBorder(new MatteBorder(0, 0, 2, 0, ChatColor.ACCENT), new EmptyBorder(4, 0, 6, 0))
-                : new EmptyBorder(4, 0, 8, 0));
+                ? new CompoundBorder(new MatteBorder(0, 0, 2, 0, ChatColor.ACCENT), new EmptyBorder(4, 0, 6, 4))
+                : new EmptyBorder(4, 0, 8, 4));
         lbl.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
     }
 
@@ -659,7 +666,7 @@ public class ChatUI extends JFrame {
             boolean isMuted  = mutedConvs.contains(value.id);
 
             JLabel nameLbl = new JLabel(value.label);
-            nameLbl.setFont(ChatBubble.pickEmojiCapableFont(unread > 0 ? Font.BOLD : Font.PLAIN, 14));
+            nameLbl.setFont(unread > 0 ? ChatFonts.semibold(14) : ChatFonts.regular(14));
             nameLbl.setForeground(ChatColor.TEXT_MAIN);
             if (isPinned) {
                 nameLbl.setIcon(FluentIcons.of(FluentIcons.Type.PIN, 13, FluentIcons.ICON_ACTIVE));
@@ -668,7 +675,7 @@ public class ChatUI extends JFrame {
 
             String timeStr = lastMsgTime.getOrDefault(value.id, "");
             JLabel timeLbl = new JLabel(timeStr);
-            timeLbl.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
+            timeLbl.setFont(ChatFonts.regular(11));
             timeLbl.setForeground(ChatColor.TEXT_SUB);
             if (isMuted) {
                 timeLbl.setIcon(FluentIcons.of(FluentIcons.Type.BELL, 12, ChatColor.TEXT_SUB));
@@ -687,7 +694,7 @@ public class ChatUI extends JFrame {
 
             EmojiManager.SingleLineEmojiLabel previewLbl = new EmojiManager.SingleLineEmojiLabel(
                     rawPreview,
-                    ChatBubble.pickEmojiCapableFont(unread > 0 ? Font.BOLD : Font.PLAIN, 12),
+                    unread > 0 ? ChatFonts.semibold(13) : ChatFonts.regular(13),
                     unread > 0 ? ChatColor.TEXT_MAIN : ChatColor.TEXT_SUB,
                     15
             );
@@ -726,11 +733,11 @@ public class ChatUI extends JFrame {
         nameCol.setLayout(new BoxLayout(nameCol, BoxLayout.Y_AXIS));
 
         chatTitleLbl = new JLabel(GROUP_LABEL);
-        chatTitleLbl.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 16));
+        chatTitleLbl.setFont(ChatFonts.semibold(16));
         chatTitleLbl.setForeground(ChatColor.TEXT_MAIN);
 
         chatStatusLbl = new JLabel("Vừa truy cập");
-        chatStatusLbl.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 12));
+        chatStatusLbl.setFont(ChatFonts.regular(12));
         chatStatusLbl.setForeground(ChatColor.TEXT_SUB);
 
         nameCol.add(chatTitleLbl);
@@ -875,7 +882,7 @@ public class ChatUI extends JFrame {
                     sendOrLikeBtn.setIcon(null);
                     sendOrLikeBtn.setRolloverIcon(null);
                     sendOrLikeBtn.setText("GỬI");
-                    sendOrLikeBtn.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 13));
+                    sendOrLikeBtn.setFont(ChatFonts.semibold(13));
                     sendOrLikeBtn.setForeground(ChatColor.ACCENT);
                 } else {
                     sendOrLikeBtn.setText("");
@@ -925,7 +932,7 @@ public class ChatUI extends JFrame {
 
         JLabel icon = new JLabel(FluentIcons.of(FluentIcons.Type.SEARCH, 16, FluentIcons.ICON_DEFAULT));
         chatSearchField = new JTextField();
-        chatSearchField.setFont(ChatBubble.pickEmojiCapableFont(13));
+        chatSearchField.setFont(ChatFonts.regular(13));
         chatSearchField.putClientProperty("JTextField.placeholderText", "Tìm tin nhắn trong hội thoại...");
         chatSearchField.putClientProperty("FlatLaf.style", "arc:8; margin:3,8,3,8");
         chatSearchField.setToolTipText("Nhập từ khóa tìm tin nhắn trong hội thoại hiện tại");
@@ -945,15 +952,16 @@ public class ChatUI extends JFrame {
         rightControls.setOpaque(false);
 
         chatSearchCountLbl = new JLabel("0/0");
-        chatSearchCountLbl.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 12));
+        chatSearchCountLbl.setFont(ChatFonts.regular(12));
         chatSearchCountLbl.setForeground(ChatColor.TEXT_SUB);
         chatSearchCountLbl.setBorder(new EmptyBorder(0, 4, 0, 6));
 
         JButton prevBtn = new JButton("▲");
         JButton nextBtn = new JButton("▼");
-        JButton closeBtn = new JButton("✕");
+        JButton closeBtn = new JButton(FluentIcons.of(FluentIcons.Type.CLOSE, 12, FluentIcons.ICON_DEFAULT));
+        closeBtn.setRolloverIcon(FluentIcons.of(FluentIcons.Type.CLOSE, 12, FluentIcons.ICON_ACTIVE, true));
         for (JButton b : new JButton[]{prevBtn, nextBtn, closeBtn}) {
-            b.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
+            b.setFont(ChatFonts.symbol(11));
             b.setFocusPainted(false);
             b.putClientProperty("FlatLaf.style", "arc:6; borderWidth:0; background:#EAEDF0; hoverBackground:#DFE4EA");
             b.setMargin(new Insets(3, 8, 3, 8));
@@ -995,18 +1003,17 @@ public class ChatUI extends JFrame {
         JPanel textCol = new JPanel(new BorderLayout(0, 2));
         textCol.setOpaque(false);
         replyBannerTitleLbl = new JLabel("Trả lời");
-        replyBannerTitleLbl.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
+        replyBannerTitleLbl.setFont(ChatFonts.semibold(12));
         replyBannerTitleLbl.setForeground(ChatColor.ACCENT);
 
         replyBannerPreviewLbl = new EmojiManager.SingleLineEmojiLabel(
-                "", ChatBubble.pickEmojiCapableFont(12), ChatColor.TEXT_SUB, 15);
+                "", ChatFonts.regular(12), ChatColor.TEXT_SUB, 15);
 
         textCol.add(replyBannerTitleLbl,   BorderLayout.NORTH);
         textCol.add(replyBannerPreviewLbl, BorderLayout.SOUTH);
 
-        JButton cancelBtn = new JButton("✕");
-        cancelBtn.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
-        cancelBtn.setForeground(ChatColor.TEXT_SUB);
+        JButton cancelBtn = new JButton(FluentIcons.of(FluentIcons.Type.CLOSE, 13, FluentIcons.ICON_DEFAULT));
+        cancelBtn.setRolloverIcon(FluentIcons.of(FluentIcons.Type.CLOSE, 13, FluentIcons.ICON_ACTIVE, true));
         cancelBtn.setOpaque(false);
         cancelBtn.setContentAreaFilled(false);
         cancelBtn.setBorderPainted(false);
@@ -1204,7 +1211,7 @@ public class ChatUI extends JFrame {
         header.setPreferredSize(new Dimension(INFO_PANEL_WIDTH, 63));
         header.setBorder(new MatteBorder(0, 0, 1, 0, ChatColor.DIVIDER));
         JLabel title = new JLabel("Thông tin hội thoại", SwingConstants.CENTER);
-        title.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 16));
+        title.setFont(ChatFonts.semibold(16));
         title.setForeground(ChatColor.TEXT_MAIN);
         header.add(title, BorderLayout.CENTER);
 
@@ -1218,7 +1225,7 @@ public class ChatUI extends JFrame {
         infoAvatar.setAlignmentX(Component.CENTER_ALIGNMENT);
 
         infoNameLbl = new JLabel(GROUP_LABEL, SwingConstants.CENTER);
-        infoNameLbl.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 16));
+        infoNameLbl.setFont(ChatFonts.semibold(16));
         infoNameLbl.setForeground(ChatColor.TEXT_MAIN);
         infoNameLbl.setAlignmentX(Component.CENTER_ALIGNMENT);
         infoNameLbl.setMinimumSize(new Dimension(0, infoNameLbl.getPreferredSize().height));
@@ -1258,7 +1265,7 @@ public class ChatUI extends JFrame {
         JLabel reminderRow = new JLabel("Danh sách nhắc hẹn",
                 FluentIcons.of(FluentIcons.Type.REMINDER, 18, FluentIcons.ICON_DEFAULT), SwingConstants.LEFT);
         reminderRow.setIconTextGap(10);
-        reminderRow.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 13));
+        reminderRow.setFont(ChatFonts.regular(13));
         reminderRow.setForeground(ChatColor.TEXT_MAIN);
         reminderRow.setAlignmentX(Component.CENTER_ALIGNMENT);
         reminderRow.setMinimumSize(new Dimension(0, reminderRow.getPreferredSize().height));
@@ -1267,7 +1274,7 @@ public class ChatUI extends JFrame {
         commonGroupRow = new JLabel("1 nhóm chung",
                 FluentIcons.of(FluentIcons.Type.GROUP_ADD, 18, FluentIcons.ICON_DEFAULT), SwingConstants.LEFT);
         commonGroupRow.setIconTextGap(10);
-        commonGroupRow.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 13));
+        commonGroupRow.setFont(ChatFonts.regular(13));
         commonGroupRow.setForeground(ChatColor.TEXT_MAIN);
         commonGroupRow.setAlignmentX(Component.CENTER_ALIGNMENT);
         commonGroupRow.setMinimumSize(new Dimension(0, commonGroupRow.getPreferredSize().height));
@@ -1284,14 +1291,14 @@ public class ChatUI extends JFrame {
         JLabel mediaHeader = new JLabel("Ảnh/Video",
                 FluentIcons.of(FluentIcons.Type.MEDIA_GALLERY, 18, FluentIcons.ICON_DEFAULT), SwingConstants.LEFT);
         mediaHeader.setIconTextGap(8);
-        mediaHeader.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 14));
+        mediaHeader.setFont(ChatFonts.semibold(14));
         mediaHeader.setForeground(ChatColor.TEXT_MAIN);
 
         infoMediaGridPanel = new JPanel();
         infoMediaGridPanel.setOpaque(false);
 
         viewAllMediaBtn = new JButton("Xem tất cả");
-        viewAllMediaBtn.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
+        viewAllMediaBtn.setFont(ChatFonts.semibold(13));
         viewAllMediaBtn.setForeground(ChatColor.TEXT_MAIN);
         viewAllMediaBtn.setFocusPainted(false);
         viewAllMediaBtn.putClientProperty("FlatLaf.style",
@@ -1309,7 +1316,7 @@ public class ChatUI extends JFrame {
         JLabel fileHeader = new JLabel("File",
                 FluentIcons.of(FluentIcons.Type.FILE_FOLDER, 18, FluentIcons.ICON_DEFAULT), SwingConstants.LEFT);
         fileHeader.setIconTextGap(8);
-        fileHeader.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 14));
+        fileHeader.setFont(ChatFonts.semibold(14));
         fileHeader.setForeground(ChatColor.TEXT_MAIN);
 
         infoFileListPanel = new JPanel();
@@ -1375,7 +1382,7 @@ public class ChatUI extends JFrame {
         circle.setAlignmentX(Component.CENTER_ALIGNMENT);
 
         JLabel txt = new JLabel(htmlText, SwingConstants.CENTER);
-        txt.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
+        txt.setFont(ChatFonts.regular(12));
         txt.setForeground(ChatColor.TEXT_SUB);
         txt.setAlignmentX(Component.CENTER_ALIGNMENT);
         item.putClientProperty("labelRef", txt);
@@ -1536,7 +1543,7 @@ public class ChatUI extends JFrame {
                 meta.setMinimumSize(new Dimension(0, 38));
                 meta.setPreferredSize(new Dimension(0, 38));
                 JLabel fn = new JLabel(fe.name());
-                fn.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
+                fn.setFont(ChatFonts.semibold(12));
                 fn.setForeground(ChatColor.TEXT_MAIN);
                 fn.setToolTipText(fe.name());
                 fn.setMinimumSize(new Dimension(0, 18));
@@ -1545,10 +1552,10 @@ public class ChatUI extends JFrame {
                 sub.setOpaque(false);
                 sub.setMinimumSize(new Dimension(0, 16));
                 JLabel sz = new JLabel(ChatFile.formatSize(fe.size()));
-                sz.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
+                sz.setFont(ChatFonts.regular(11));
                 sz.setForeground(ChatColor.TEXT_SUB);
                 JLabel dt = new JLabel("Hôm nay");
-                dt.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
+                dt.setFont(ChatFonts.regular(11));
                 dt.setForeground(ChatColor.TEXT_SUB);
                 sub.add(sz, BorderLayout.WEST);
                 sub.add(dt, BorderLayout.EAST);
@@ -2448,7 +2455,7 @@ public class ChatUI extends JFrame {
                 super.paintComponent(g);
             }
         };
-        pill.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
+        pill.setFont(ChatFonts.regular(11));
         pill.setForeground(Color.WHITE);
         pill.setBorder(new EmptyBorder(3, 14, 3, 14));
 
@@ -2519,7 +2526,7 @@ public class ChatUI extends JFrame {
             bubbleStack.setOpaque(false);
             if ((GROUP_ID.equals(convId) || isRoomId(convId)) && !sameAsPrevious) {
                 JLabel senderLbl = new JLabel(sender);
-                senderLbl.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
+                senderLbl.setFont(ChatFonts.regular(11));
                 senderLbl.setForeground(ChatColor.TEXT_SUB);
                 senderLbl.setBorder(new EmptyBorder(0, 4, 0, 0));
                 bubbleStack.add(senderLbl, BorderLayout.NORTH);

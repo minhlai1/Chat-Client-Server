@@ -1,6 +1,7 @@
 package com.mycompany.bai4.ui;
 
 import com.mycompany.bai4.util.ChatColor;
+import com.mycompany.bai4.util.ChatFonts;
 import com.mycompany.bai4.util.EmojiManager;
 
 import javax.swing.*;
@@ -68,19 +69,19 @@ public class ForwardMessageDialog extends JDialog {
         previewBox.setMaximumSize(new Dimension(Integer.MAX_VALUE, 56));
 
         JLabel pTitle = new JLabel(previewTitle == null || previewTitle.isBlank() ? "Nội dung chia sẻ" : previewTitle);
-        pTitle.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 11));
+        pTitle.setFont(ChatFonts.semibold(11));
         pTitle.setForeground(ChatColor.ACCENT);
 
         EmojiManager.SingleLineEmojiLabel pBody = new EmojiManager.SingleLineEmojiLabel(
                 previewBody == null || previewBody.isBlank() ? "[Tin nhắn]" : previewBody,
-                new Font(Font.SANS_SERIF, Font.PLAIN, 12),
+                ChatFonts.regular(12),
                 ChatColor.TEXT_MAIN,
                 16);
         previewBox.add(pTitle, BorderLayout.NORTH);
         previewBox.add(pBody, BorderLayout.SOUTH);
 
         searchField = new JTextField();
-        searchField.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 13));
+        searchField.setFont(ChatFonts.regular(13));
         searchField.putClientProperty("JTextField.placeholderText", "Tìm kiếm người dùng hoặc nhóm...");
         searchField.putClientProperty("FlatLaf.style", "arc:8; margin:4,8,4,8");
         searchField.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -112,7 +113,7 @@ public class ForwardMessageDialog extends JDialog {
                 new EmptyBorder(10, 16, 10, 16)));
 
         countLbl = new JLabel("Đã chọn: 0 hội thoại");
-        countLbl.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 12));
+        countLbl.setFont(ChatFonts.regular(12));
         countLbl.setForeground(ChatColor.TEXT_SUB);
         countLbl.setPreferredSize(new Dimension(165, 24));
 
@@ -120,7 +121,7 @@ public class ForwardMessageDialog extends JDialog {
         btns.setOpaque(false);
 
         JButton cancelBtn = new JButton("Hủy");
-        cancelBtn.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 13));
+        cancelBtn.setFont(ChatFonts.regular(13));
         cancelBtn.setFocusPainted(false);
         cancelBtn.putClientProperty("FlatLaf.style", "arc:8");
         cancelBtn.addActionListener(e -> {
@@ -129,7 +130,7 @@ public class ForwardMessageDialog extends JDialog {
         });
 
         forwardBtn = new JButton("Chuyển tiếp");
-        forwardBtn.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 13));
+        forwardBtn.setFont(ChatFonts.semibold(13));
         forwardBtn.setFocusPainted(false);
         forwardBtn.setEnabled(false);
         forwardBtn.putClientProperty("FlatLaf.style",
@@ -162,7 +163,7 @@ public class ForwardMessageDialog extends JDialog {
             }
             JCheckBox cb = new JCheckBox(label);
             cb.setOpaque(false);
-            cb.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 13));
+            cb.setFont(ChatFonts.regular(13));
             cb.setForeground(ChatColor.TEXT_MAIN);
             cb.setAlignmentX(Component.LEFT_ALIGNMENT);
             cb.setMaximumSize(new Dimension(Integer.MAX_VALUE, 34));
@@ -181,7 +182,7 @@ public class ForwardMessageDialog extends JDialog {
         }
         if (shown == 0) {
             JLabel emptyLbl = new JLabel("Không tìm thấy hội thoại phù hợp");
-            emptyLbl.setFont(new Font(Font.SANS_SERIF, Font.ITALIC, 12));
+            emptyLbl.setFont(ChatFonts.italic(12));
             emptyLbl.setForeground(ChatColor.TEXT_SUB);
             emptyLbl.setBorder(new EmptyBorder(12, 4, 12, 4));
             listPanel.add(emptyLbl);

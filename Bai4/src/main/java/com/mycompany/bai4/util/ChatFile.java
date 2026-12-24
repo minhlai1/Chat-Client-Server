@@ -162,16 +162,12 @@ public class ChatFile extends JPanel {
         JLabel pill = new JLabel("", SwingConstants.CENTER) {
             @Override
             protected void paintComponent(Graphics g) {
-                if (getText().isEmpty()) return;
-                Graphics2D g2 = (Graphics2D) g.create();
-                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setColor("seen".equals(ChatFile.this.deliveryStatus) ? ChatColor.ACCENT : new Color(0x9AA2AC));
-                g2.fillRoundRect(0, 0, getWidth(), getHeight(), getHeight(), getHeight());
-                g2.dispose();
-                super.paintComponent(g);
+                Color bg = "seen".equals(ChatFile.this.deliveryStatus)
+                        ? ChatColor.ACCENT : new Color(0x9AA2AC);
+                ChatFonts.paintDeliveryStatusPill(g, this, bg);
             }
         };
-        pill.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 10));
+        pill.setFont(ChatFonts.regular(10));
         pill.setForeground(Color.WHITE);
         pill.setBorder(new EmptyBorder(2, 8, 2, 8));
         return pill;
@@ -273,13 +269,13 @@ public class ChatFile extends JPanel {
         recalledBody.setOpaque(false);
         recalledBody.setBorder(new EmptyBorder(8, 12, 7, 16));
         JLabel lbl = new JLabel("Tin nhắn đã được thu hồi");
-        lbl.setFont(new Font(Font.SANS_SERIF, Font.ITALIC, 13));
+        lbl.setFont(ChatFonts.italic(13));
         lbl.setForeground(ChatColor.TEXT_SUB);
         lbl.setBorder(new EmptyBorder(0, 0, 0, 6));
         recalledBody.add(lbl, BorderLayout.CENTER);
         if (!timeLabel.isEmpty()) {
             JLabel tLbl = new JLabel(timeLabel);
-            tLbl.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
+            tLbl.setFont(ChatFonts.regular(11));
             tLbl.setForeground(ChatColor.TEXT_SUB);
             recalledBody.add(tLbl, BorderLayout.SOUTH);
         }
@@ -404,7 +400,7 @@ public class ChatFile extends JPanel {
                     g2.setColor(new Color(0, 0, 0, 130));
                     g2.fillRoundRect(8, 8, 28, 18, 6, 6);
                     g2.setColor(Color.WHITE);
-                    g2.setFont(new Font("Segoe UI", Font.BOLD, 10));
+                    g2.setFont(ChatFonts.semibold(10));
                     g2.drawString("HD", 14, 21);
                     g2.dispose();
                 }
@@ -457,7 +453,7 @@ public class ChatFile extends JPanel {
                             super.paintComponent(g);
                         }
                     };
-                    timePill.setFont(new Font("Segoe UI", Font.PLAIN, 10));
+                    timePill.setFont(ChatFonts.regular(10));
                     timePill.setForeground(Color.WHITE);
                     timePill.setBorder(new EmptyBorder(2, 8, 2, 8));
                     timeRow.add(timePill);
@@ -489,7 +485,7 @@ public class ChatFile extends JPanel {
         topBar.setBorder(new EmptyBorder(10, 16, 10, 16));
 
         JLabel titleLbl = new JLabel(title + " (" + image.getWidth() + "x" + image.getHeight() + " px)");
-        titleLbl.setFont(new Font("Segoe UI", Font.BOLD, 14));
+        titleLbl.setFont(ChatFonts.semibold(14));
         titleLbl.setForeground(Color.WHITE);
 
         JPanel btnGroup = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
@@ -603,19 +599,19 @@ public class ChatFile extends JPanel {
         infoPanel.setOpaque(false);
 
         JLabel nameLbl = new JLabel(name);
-        nameLbl.setFont(new Font("Segoe UI", Font.BOLD, 13));
+        nameLbl.setFont(ChatFonts.semibold(13));
         nameLbl.setForeground(ChatColor.TEXT_MAIN);
 
         JPanel subRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
         subRow.setOpaque(false);
 
         JLabel sizeLbl = new JLabel(formatSize(size) + "   ");
-        sizeLbl.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        sizeLbl.setFont(ChatFonts.regular(12));
         sizeLbl.setForeground(ChatColor.TEXT_SUB);
 
         boolean existsOnDisk = file != null && file.exists();
         JLabel statusTextLbl = new JLabel(existsOnDisk ? "Đã có trên máy" : "Đang tải...");
-        statusTextLbl.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        statusTextLbl.setFont(ChatFonts.regular(12));
         statusTextLbl.setForeground(existsOnDisk ? new Color(0x2EA043) : ChatColor.TEXT_SUB);
 
         subRow.add(sizeLbl);
@@ -630,7 +626,7 @@ public class ChatFile extends JPanel {
             JPanel footerRow = new JPanel(new BorderLayout(8, 0));
             footerRow.setOpaque(false);
             JLabel timeLbl = new JLabel(timeLabel);
-            timeLbl.setFont(new Font("Segoe UI", Font.PLAIN, 11));
+            timeLbl.setFont(ChatFonts.regular(11));
             timeLbl.setForeground(ChatColor.TEXT_SUB);
             footerRow.add(timeLbl, BorderLayout.WEST);
             infoPanel.add(footerRow);
@@ -753,7 +749,7 @@ public class ChatFile extends JPanel {
                 g2.setColor(badgeColor);
                 g2.fillRoundRect(0, 0, getWidth(), getHeight(), 8, 8);
                 g2.setColor(Color.WHITE);
-                g2.setFont(new Font("Segoe UI", Font.BOLD, label.length() > 1 ? 11 : 16));
+                g2.setFont(ChatFonts.bold(label.length() > 1 ? 11 : 16));
                 FontMetrics fm = g2.getFontMetrics();
                 int x = (getWidth() - fm.stringWidth(label)) / 2;
                 int y = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
