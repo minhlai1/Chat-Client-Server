@@ -87,7 +87,7 @@ public class ChatUI extends JFrame {
 
     // UI refs
     private JScrollPane      chatScroll;
-    private JTextField       inputField;
+    private EmojiInputPane   inputField;
     private JButton          sendOrLikeBtn;
     private JLabel           chatTitleLbl;
     private JLabel           chatStatusLbl;
@@ -831,31 +831,20 @@ public class ChatUI extends JFrame {
         inputRow.setBackground(Color.WHITE);
         inputRow.setBorder(new EmptyBorder(10, 16, 12, 16));
 
-        inputField = new JTextField() {
-            @Override protected void paintComponent(Graphics g) {
-                super.paintComponent(g);
-                if (getText().isEmpty() && !isFocusOwner()) {
-                    Graphics2D g2 = (Graphics2D) g.create();
-                    g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-                    g2.setColor(ChatColor.TEXT_DIM);
-                    g2.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 14));
-                    g2.drawString("Nhập @, tin nhắn tới " + activeLabel, 2, getHeight() - 8);
-                    g2.dispose();
-                }
-            }
-        };
-        inputField.setOpaque(false);
-        inputField.setBackground(new Color(0, 0, 0, 0));
-        inputField.setBorder(BorderFactory.createEmptyBorder());
-        inputField.putClientProperty("FlatLaf.style", "background:null");
-        inputField.setFont(ChatBubble.pickEmojiCapableFont(14));
-        inputField.setForeground(ChatColor.TEXT_MAIN);
-        inputField.setCaretColor(ChatColor.ACCENT);
-        inputField.setPreferredSize(new Dimension(0, 32));
+        inputField = new EmojiInputPane(() -> "Nhập @, tin nhắn tới " + activeLabel);
         inputField.addCaretListener(e -> {
             lastInputCaretStart = Math.min(e.getDot(), e.getMark());
             lastInputCaretEnd   = Math.max(e.getDot(), e.getMark());
         });
+
+        JScrollPane inputScroll = new JScrollPane(inputField);
+        inputScroll.setBorder(BorderFactory.createEmptyBorder());
+        inputScroll.setOpaque(false);
+        inputScroll.getViewport().setOpaque(false);
+        inputScroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        inputScroll.setVerticalScrollBarPolicy(ScrollPaneConstants.VERTICAL_SCROLLBAR_NEVER);
+        inputScroll.setPreferredSize(new Dimension(0, 32));
+        inputScroll.putClientProperty("FlatLaf.style", "background:null");
 
         JPanel rightInputActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         rightInputActions.setOpaque(false);
@@ -880,7 +869,7 @@ public class ChatUI extends JFrame {
             public void removeUpdate(DocumentEvent e)  { toggleBtn(); }
             public void changedUpdate(DocumentEvent e) { toggleBtn(); }
             private void toggleBtn() {
-                boolean hasText = !inputField.getText().trim().isEmpty();
+                boolean hasText = inputField.hasContent();
                 if (hasText) {
                     sendOrLikeBtn.setIcon(null);
                     sendOrLikeBtn.setRolloverIcon(null);
@@ -896,17 +885,21 @@ public class ChatUI extends JFrame {
         });
 
         sendOrLikeBtn.addActionListener(e -> {
-            if (inputField.getText().trim().isEmpty()) {
-                inputField.setText("👍");
+            if (!inputField.hasContent()) {
+                inputField.setRawTextWithEmojis("👍");
             }
             sendMessage();
         });
-        inputField.addActionListener(e -> sendMessage());
+        inputField.getInputMap(JComponent.WHEN_FOCUSED)
+                .put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "send-message");
+        inputField.getActionMap().put("send-message", new AbstractAction() {
+            @Override public void actionPerformed(ActionEvent e) { sendMessage(); }
+        });
 
         rightInputActions.add(inlineEmojiBtn);
         rightInputActions.add(sendOrLikeBtn);
 
-        inputRow.add(inputField,        BorderLayout.CENTER);
+        inputRow.add(inputScroll,       BorderLayout.CENTER);
         inputRow.add(rightInputActions, BorderLayout.EAST);
 
         JPanel topInputStack = new JPanel();
@@ -1152,18 +1145,13 @@ public class ChatUI extends JFrame {
             int safeStart = Math.max(0, Math.min(start, docLen));
             int safeEnd   = Math.max(safeStart, Math.min(end, docLen));
 
-            if (safeEnd > safeStart) {
-                doc.remove(safeStart, safeEnd - safeStart);
-            }
-            doc.insertString(safeStart, emoji, null);
-
-            int newCaretPos = safeStart + emoji.length();
+            int newCaretPos = inputField.insertEmojiAt(safeStart, safeEnd, emoji);
             lastInputCaretStart = newCaretPos;
             lastInputCaretEnd   = newCaretPos;
             inputField.setCaretPosition(newCaretPos);
             inputField.repaint();
         } catch (Exception ex) {
-            inputField.setText(inputField.getText() + emoji);
+            inputField.setRawTextWithEmojis(inputField.getRawTextWithEmojis() + emoji);
         }
     }
 
@@ -1661,7 +1649,7 @@ public class ChatUI extends JFrame {
     }
 
     private void sendMessage() {
-        String text = inputField.getText().trim();
+        String text = inputField.getRawTextWithEmojis().trim();
         if (text.isEmpty()) return;
 
         String now = java.time.LocalTime.now()
@@ -1685,7 +1673,7 @@ public class ChatUI extends JFrame {
                 client.sendPrivateMessage(activeConversation, text);
             }
         }
-        inputField.setText("");
+        inputField.setRawTextWithEmojis("");
     }
 
     private void sendImageOnly() {
