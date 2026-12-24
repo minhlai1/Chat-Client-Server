@@ -287,6 +287,12 @@ public class ChatClient {
         }
     }
 
+    public void addRoomMembers(String roomKey, List<String> usernames) {
+        if (roomKey == null || roomKey.isBlank() || usernames == null || usernames.isEmpty()) return;
+        String csv = String.join(",", usernames);
+        sendLine("ADD_ROOM_MEMBERS:" + roomKey.trim() + ":" + csv);
+    }
+
     public void requestAllUsers() {
         sendLine("GET_ALL_USERS");
     }
@@ -804,6 +810,22 @@ public class ChatClient {
                     if (!m.trim().isEmpty()) remaining.add(m.trim());
                 }
                 SwingUtilities.invokeLater(() -> window.onRoomMemberLeft(roomKey, leftUser, leftDN, remaining));
+            }
+
+        } else if (line.startsWith("ROOM_MEMBERS_ADDED:")) {
+            // ROOM_MEMBERS_ADDED:<roomKey>:<adderUser>:<b64AdderDN>:<b64AddedDisplayNames>:<allMembersCsv>
+            String[] p = line.split(":", 6);
+            if (p.length == 6) {
+                String roomKey = p[1];
+                String adderUser = p[2];
+                String adderDN = b64Dec(p[3]);
+                String addedNames = b64Dec(p[4]);
+                List<String> allMembers = new ArrayList<>();
+                for (String m : p[5].split(",")) {
+                    if (!m.trim().isEmpty()) allMembers.add(m.trim());
+                }
+                String label = (adderDN != null && !adderDN.isBlank()) ? adderDN : adderUser;
+                SwingUtilities.invokeLater(() -> window.onRoomMembersAdded(roomKey, label, addedNames, allMembers));
             }
 
         } else if (line.startsWith("LAST_ROOM_PREVIEW:")) {

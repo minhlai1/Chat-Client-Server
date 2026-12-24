@@ -263,6 +263,8 @@ public class ChatServer {
                 handleCreateRoomCommand(line);
             } else if (line.startsWith("LEAVE_ROOM:")) {
                 handleLeaveRoomCommand(line.substring(11).trim());
+            } else if (line.startsWith("ADD_ROOM_MEMBERS:")) {
+                handleAddRoomMembersCommand(line);
             } else if (line.equals("GET_ALL_USERS")) {
                 sendAllRegisteredUsers();
             } else if (line.startsWith("MARK_SEEN:")) {
@@ -445,6 +447,51 @@ public class ChatServer {
                     + b64Enc(displayName) + ":" + String.join(",", remaining);
             for (String member : remaining) {
                 sendTo(member, packet);
+            }
+        }
+
+        private void handleAddRoomMembersCommand(String line) {
+            // ADD_ROOM_MEMBERS:<roomKey>:<membersCsv>
+            String[] p = line.split(":", 3);
+            if (p.length < 3) return;
+            String roomKey = p[1].trim();
+            if (!roomKey.startsWith("ROOM_") || !MessageStore.isRoomMember(roomKey, username)) return;
+
+            List<String> requested = new ArrayList<>();
+            for (String m : p[2].split(",")) {
+                String trimmed = m.trim();
+                if (!trimmed.isEmpty() && userStore.exists(trimmed)) {
+                    requested.add(trimmed);
+                }
+            }
+            if (requested.isEmpty()) return;
+
+            List<String> added = MessageStore.addRoomMembers(roomKey, requested);
+            if (added.isEmpty()) return;
+
+            String roomName = MessageStore.getRoomName(roomKey);
+            if (roomName == null || roomName.isBlank()) roomName = roomKey;
+            List<String> allMembers = MessageStore.getRoomMembers(roomKey);
+            String allCsv = String.join(",", allMembers);
+
+            List<String> addedDisplayList = new ArrayList<>();
+            for (String u : added) {
+                addedDisplayList.add(userStore.getDisplayName(u));
+            }
+            String addedDisplayNames = String.join(", ", addedDisplayList);
+
+            Set<String> addedSet = new HashSet<>(added);
+            String createdPacket = "ROOM_CREATED:" + roomKey + ":" + b64Enc(roomName) + ":" + allCsv;
+            String addedPacket = "ROOM_MEMBERS_ADDED:" + roomKey + ":" + username + ":"
+                    + b64Enc(displayName) + ":" + b64Enc(addedDisplayNames) + ":" + allCsv;
+
+            for (String u : added) {
+                sendTo(u, createdPacket);
+            }
+            for (String m : allMembers) {
+                if (!addedSet.contains(m)) {
+                    sendTo(m, addedPacket);
+                }
             }
         }
 

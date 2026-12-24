@@ -107,6 +107,8 @@ public class ChatUI extends JFrame {
     private JLabel           muteActionTxt;
     private JPanel           pinActionItem;
     private JLabel           pinActionTxt;
+    private JPanel           groupOrAddActionItem;
+    private JLabel           groupOrAddActionTxt;
     private JPanel           infoFileListPanel;
     private JPanel           infoMediaGridPanel;
     private JButton          viewAllMediaBtn;
@@ -1349,18 +1351,19 @@ public class ChatUI extends JFrame {
         };
         quickActions.setOpaque(false);
         quickActions.setAlignmentX(Component.CENTER_ALIGNMENT);
-        muteActionItem = buildCircleActionItem(FluentIcons.Type.BELL,      "<html><center>Tắt thông<br>báo</center></html>",
+        muteActionItem       = buildCircleActionItem(FluentIcons.Type.BELL,      "<html><center>Tắt thông<br>báo</center></html>",
                 () -> toggleMuteConversation(activeConversation));
-        pinActionItem  = buildCircleActionItem(FluentIcons.Type.PIN,       "<html><center>Ghim hội<br>thoại</center></html>",
+        pinActionItem        = buildCircleActionItem(FluentIcons.Type.PIN,       "<html><center>Ghim hội<br>thoại</center></html>",
                 () -> togglePinConversation(activeConversation));
-        JPanel createGroupItem = buildCircleActionItem(FluentIcons.Type.GROUP_ADD, "<html><center>Tạo nhóm<br>trò chuyện</center></html>",
-                this::openCreateGroupDialog);
-        muteActionTxt = (JLabel) muteActionItem.getClientProperty("labelRef");
-        pinActionTxt  = (JLabel) pinActionItem.getClientProperty("labelRef");
+        groupOrAddActionItem = buildCircleActionItem(FluentIcons.Type.GROUP_ADD, "<html><center>Thêm<br>thành viên</center></html>",
+                this::handleGroupOrAddMemberAction);
+        muteActionTxt        = (JLabel) muteActionItem.getClientProperty("labelRef");
+        pinActionTxt         = (JLabel) pinActionItem.getClientProperty("labelRef");
+        groupOrAddActionTxt  = (JLabel) groupOrAddActionItem.getClientProperty("labelRef");
 
         quickActions.add(muteActionItem);
         quickActions.add(pinActionItem);
-        quickActions.add(createGroupItem);
+        quickActions.add(groupOrAddActionItem);
 
         profileSec.add(infoAvatar);
         profileSec.add(verticalStrut(10));
@@ -2322,6 +2325,28 @@ public class ChatUI extends JFrame {
         }
     }
 
+    public void onRoomMembersAdded(String roomKey, String adderDN, String addedDisplayNames, List<String> allMembers) {
+        if (roomKey == null || roomKey.isBlank()) return;
+        RoomInfo existing = customRooms.get(roomKey);
+        if (existing != null) {
+            customRooms.put(roomKey, new RoomInfo(roomKey, existing.name(), new ArrayList<>(allMembers)));
+        }
+        String cntStr = allMembers.size() + " thành viên";
+        if (lastMsgPreview.getOrDefault(roomKey, "").endsWith(" thành viên")) {
+            lastMsgPreview.put(roomKey, cntStr);
+            if (convList != null) convList.repaint();
+        }
+        MessageFeedPanel existingFeed = conversationFeeds.get(roomKey);
+        if (roomKey.equals(activeConversation) || (existingFeed != null && existingFeed.getComponentCount() > 0)) {
+            String addedText = (addedDisplayNames == null || addedDisplayNames.isBlank()) ? "thành viên mới" : addedDisplayNames;
+            appendSystem(roomKey, adderDN + " đã thêm " + addedText + " vào nhóm.");
+        }
+        if (roomKey.equals(activeConversation)) {
+            chatStatusLbl.setText(cntStr);
+            if (commonGroupRow != null) commonGroupRow.setText(cntStr);
+        }
+    }
+
     private void openSettingsDialog() {
         SettingsDialog dlg = new SettingsDialog(
                 this,
@@ -2433,6 +2458,15 @@ public class ChatUI extends JFrame {
         applyCircleActionState(pinActionItem, pinActionTxt, pinnedConvs.contains(activeConversation),
                 "<html><center>Bỏ ghim<br>hội thoại</center></html>",
                 "<html><center>Ghim hội<br>thoại</center></html>");
+        if (groupOrAddActionItem != null && groupOrAddActionTxt != null) {
+            boolean isGroup = GROUP_ID.equals(activeConversation) || isRoomId(activeConversation);
+            groupOrAddActionTxt.setText(isGroup
+                    ? "<html><center>Thêm<br>thành viên</center></html>"
+                    : "<html><center>Tạo nhóm<br>trò chuyện</center></html>");
+            groupOrAddActionTxt.setForeground(ChatColor.TEXT_SUB);
+            groupOrAddActionItem.revalidate();
+            groupOrAddActionItem.repaint();
+        }
     }
 
     private static void applyCircleActionState(JPanel item, JLabel txt, boolean active,
@@ -2448,6 +2482,53 @@ public class ChatUI extends JFrame {
             circle.setIcon(active ? activeIcon : normalIcon);
         }
         item.repaint();
+    }
+
+    private void handleGroupOrAddMemberAction() {
+        if (!GROUP_ID.equals(activeConversation) && !isRoomId(activeConversation)) {
+            openCreateGroupDialog();
+            return;
+        }
+        if (GROUP_ID.equals(activeConversation)) {
+            JOptionPane.showMessageDialog(this,
+                    "\"Nhóm chat\" là nhóm chung mặc định đã bao gồm tất cả người dùng.\n"
+                            + "Bạn có thể sử dụng chức năng Thêm thành viên trong các nhóm trò chuyện tự tạo.",
+                    "Nhóm chung mặc định", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        openAddMembersDialog(activeConversation);
+    }
+
+    private void openAddMembersDialog(String roomKey) {
+        RoomInfo room = customRooms.get(roomKey);
+        if (room == null) return;
+
+        Set<String> existingMembers = new HashSet<>(room.members());
+        existingMembers.add(selfUsername);
+
+        Set<String> seen = new LinkedHashSet<>();
+        List<String[]> candidates = new ArrayList<>();
+        for (String[] u : allRegisteredUsers) {
+            if (u != null && u.length >= 2 && !existingMembers.contains(u[1]) && seen.add(u[1])) {
+                candidates.add(u);
+            }
+        }
+        for (String[] u : cachedUsers) {
+            if (u != null && u.length >= 2 && !existingMembers.contains(u[1]) && seen.add(u[1])) {
+                candidates.add(u);
+            }
+        }
+        if (candidates.isEmpty()) {
+            client.requestAllUsers();
+            JOptionPane.showMessageDialog(this,
+                    "Tất cả người dùng hiện đã có trong nhóm này.",
+                    "Thông báo", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        List<String> selected = AddGroupMembersDialog.showAndGet(this, room.name(), candidates);
+        if (selected != null && !selected.isEmpty()) {
+            client.addRoomMembers(roomKey, selected);
+        }
     }
 
     private void openCreateGroupDialog() {

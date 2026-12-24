@@ -647,6 +647,50 @@ public class MessageStore {
         return false;
     }
 
+    public static String getRoomName(String roomKey) {
+        if (roomKey == null || roomKey.isBlank()) return null;
+        String sql = "SELECT name FROM chat_rooms WHERE room_key = ?";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, roomKey);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) return rs.getString("name");
+            }
+        } catch (SQLException e) {
+            System.err.println("[MessageStore] Lỗi đọc tên nhóm: " + e.getMessage());
+        }
+        return null;
+    }
+
+    public static synchronized List<String> addRoomMembers(String roomKey, List<String> membersToAdd) {
+        if (roomKey == null || roomKey.isBlank() || membersToAdd == null || membersToAdd.isEmpty()) {
+            return List.of();
+        }
+        Set<String> uniqueCandidates = new LinkedHashSet<>();
+        for (String m : membersToAdd) {
+            if (m != null && !m.isBlank()) {
+                uniqueCandidates.add(m.trim());
+            }
+        }
+        if (uniqueCandidates.isEmpty()) return List.of();
+
+        List<String> actuallyAdded = new ArrayList<>();
+        String sql = "INSERT IGNORE INTO chat_room_members (room_key, username) VALUES (?, ?)";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            for (String member : uniqueCandidates) {
+                ps.setString(1, roomKey);
+                ps.setString(2, member);
+                if (ps.executeUpdate() > 0) {
+                    actuallyAdded.add(member);
+                }
+            }
+        } catch (SQLException e) {
+            System.err.println("[MessageStore] Lỗi thêm thành viên nhóm: " + e.getMessage());
+        }
+        return actuallyAdded;
+    }
+
     public static synchronized boolean leaveRoom(String roomKey, String username) {
         if (roomKey == null || roomKey.isBlank() || username == null || username.isBlank()) {
             return false;
