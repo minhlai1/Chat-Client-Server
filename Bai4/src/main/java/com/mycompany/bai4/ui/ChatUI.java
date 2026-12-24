@@ -63,13 +63,17 @@ public class ChatUI extends JFrame {
     private JLabel           chatStatusLbl;
     private AvatarLabel      headerAvatar;
     private JPanel           rightInfoPanel;
+    private JPanel           rightInfoBody;
     private AvatarLabel      infoAvatar;
     private JLabel           infoNameLbl;
     private JPanel           infoFileListPanel;
     private JPanel           infoMediaGridPanel;
+    private JButton          viewAllMediaBtn;
     private DefaultListModel<ConvItem> convListModel;
     private JList<ConvItem>            convList;
     private EmojiPickerPopup           emojiPickerPopup;
+    private int lastInputCaretStart = 0;
+    private int lastInputCaretEnd   = 0;
 
     private record FileEntry(String name, long size, File file, String time) {}
 
@@ -95,6 +99,18 @@ public class ChatUI extends JFrame {
         @Override public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
         @Override public int getScrollableUnitIncrement(Rectangle visibleRect, int orientation, int direction) { return 24; }
         @Override public int getScrollableBlockIncrement(Rectangle visibleRect, int orientation, int direction) { return 120; }
+        @Override public boolean getScrollableTracksViewportWidth() { return true; }
+        @Override public boolean getScrollableTracksViewportHeight() { return false; }
+    }
+
+    private static class RightInfoBodyPanel extends JPanel implements Scrollable {
+        RightInfoBodyPanel() {
+            setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
+            setBackground(Color.WHITE);
+        }
+        @Override public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
+        @Override public int getScrollableUnitIncrement(Rectangle visibleRect, int orientation, int direction) { return 16; }
+        @Override public int getScrollableBlockIncrement(Rectangle visibleRect, int orientation, int direction) { return 100; }
         @Override public boolean getScrollableTracksViewportWidth() { return true; }
         @Override public boolean getScrollableTracksViewportHeight() { return false; }
     }
@@ -148,9 +164,24 @@ public class ChatUI extends JFrame {
             repaint();
         }
 
+        /** Lấy hệ số DPI scaling */
+        private double getDeviceScale() {
+            var gc = getGraphicsConfiguration();
+            if (gc != null) return gc.getDefaultTransform().getScaleX();
+            return Toolkit.getDefaultToolkit().getScreenResolution() / 96.0;
+        }
+
         @Override protected void paintComponent(Graphics g) {
-            Graphics2D g2 = (Graphics2D) g.create();
+            double scale = getDeviceScale();
+            int hiSize = (int) Math.ceil(size * scale);
+
+            BufferedImage buffer = new BufferedImage(hiSize, hiSize, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g2 = buffer.createGraphics();
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_LCD_HRGB);
+            g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+            g2.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
+            g2.scale(scale, scale);
             g2.setColor(bg);
             g2.fillOval(0, 0, size - 1, size - 1);
             g2.setColor(Color.WHITE);
@@ -160,6 +191,11 @@ public class ChatUI extends JFrame {
             int y = (size - fm.getHeight()) / 2 + fm.getAscent();
             g2.drawString(initials, x, y);
             g2.dispose();
+
+            Graphics2D gOut = (Graphics2D) g.create();
+            gOut.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+            gOut.drawImage(buffer, 0, 0, size, size, null);
+            gOut.dispose();
         }
     }
 
@@ -172,19 +208,36 @@ public class ChatUI extends JFrame {
             int w = count > 9 ? 22 : 18;
             setPreferredSize(new Dimension(w, 18));
         }
+        private double getDeviceScale() {
+            var gc = getGraphicsConfiguration();
+            if (gc != null) return gc.getDefaultTransform().getScaleX();
+            return Toolkit.getDefaultToolkit().getScreenResolution() / 96.0;
+        }
         @Override protected void paintComponent(Graphics g) {
-            Graphics2D g2 = (Graphics2D) g.create();
+            double scale = getDeviceScale();
+            int w = getWidth(), h = getHeight();
+            int hiW = (int) Math.ceil(w * scale);
+            int hiH = (int) Math.ceil(h * scale);
+            BufferedImage buffer = new BufferedImage(hiW, hiH, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g2 = buffer.createGraphics();
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+            g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_LCD_HRGB);
+            g2.scale(scale, scale);
             g2.setColor(ChatColor.BADGE_BG);
-            g2.fillRoundRect(0, 0, getWidth(), getHeight(), getHeight(), getHeight());
+            g2.fillRoundRect(0, 0, w, h, h, h);
             g2.dispose();
+            Graphics2D gOut = (Graphics2D) g.create();
+            gOut.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+            gOut.drawImage(buffer, 0, 0, w, h, null);
+            gOut.dispose();
             super.paintComponent(g);
         }
     }
 
     /**
      * Hệ thống Vector Icon chuẩn Fluent UI / Tabler Duotone (vẽ 100% bằng Graphics2D,
-     * sắc nét trên mọi độ phân giải, có lớp màu nền duotone + nét chính sắc sảo).
+     * sắc nét trên mọi độ phân giải, hỗ trợ HiDPI scaling, có lớp màu nền duotone + nét chính sắc sảo).
      */
     private static class ZaloVectorIcon implements Icon {
         enum Type {
@@ -227,16 +280,34 @@ public class ChatUI extends JFrame {
             return new Color(r, g, b, c.getAlpha());
         }
 
+        /** Lấy hệ số DPI scaling thực tế của màn hình */
+        private static double getDeviceScale(Component c) {
+            if (c != null) {
+                var gc = c.getGraphicsConfiguration();
+                if (gc != null) return gc.getDefaultTransform().getScaleX();
+            }
+            return Toolkit.getDefaultToolkit().getScreenResolution() / 96.0;
+        }
+
         @Override
         public void paintIcon(Component c, Graphics g, int x, int y) {
-            Graphics2D g2 = (Graphics2D) g.create();
+            // ── HiDPI: Vẽ vào BufferedImage ở độ phân giải thực của màn hình ──
+            double scale = getDeviceScale(c);
+            int hiSize = (int) Math.ceil(size * scale);
+
+            BufferedImage buffer = new BufferedImage(hiSize, hiSize, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g2 = buffer.createGraphics();
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
-            g2.translate(x, y);
+            g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_NORMALIZE);
+            g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+            g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+            g2.scale(scale, scale);
 
             Color strokeCol = hovered ? darken(color, 0.12f) : color;
             Color softFill  = withAlpha(strokeCol, hovered ? 58 : 34);
-            g2.setStroke(new BasicStroke(1.65f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            // Nét vẽ cân đối: mỏng hơn ở icon nhỏ, dày hơn ở icon lớn
+            float baseStroke = Math.max(1.2f, Math.min(1.5f, size * 0.07f));
+            g2.setStroke(new BasicStroke(baseStroke, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
 
             switch (type) {
                 // ── 1. Thanh điều hướng bên trái (NavBar Icons) ──
@@ -493,7 +564,15 @@ public class ChatUI extends JFrame {
                     g2.draw(folder);
                 }
             }
+
             g2.dispose();
+
+            // ── Vẽ buffer HiDPI lên Graphics context, thu nhỏ về kích thước logical ──
+            Graphics2D gOut = (Graphics2D) g.create();
+            gOut.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+            gOut.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+            gOut.drawImage(buffer, x, y, size, size, null);
+            gOut.dispose();
         }
     }
 
@@ -960,6 +1039,10 @@ public class ChatUI extends JFrame {
         inputField.setForeground(ChatColor.TEXT_MAIN);
         inputField.setCaretColor(ChatColor.ACCENT);
         inputField.setPreferredSize(new Dimension(0, 32));
+        inputField.addCaretListener(e -> {
+            lastInputCaretStart = Math.min(e.getDot(), e.getMark());
+            lastInputCaretEnd   = Math.max(e.getDot(), e.getMark());
+        });
 
         JPanel rightInputActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         rightInputActions.setOpaque(false);
@@ -1117,102 +1200,154 @@ public class ChatUI extends JFrame {
     }
 
     /**
-     * Chèn chuỗi Unicode Emoji vào đúng vị trí con trỏ (caret) hiện tại trong ô nhập tin nhắn,
-     * giữ nguyên nội dung văn bản đã nhập và cho phép chọn nhiều Emoji liên tiếp.
+     * Chèn chuỗi Unicode Emoji trực tiếp vào Document tại đúng vị trí con trỏ (caret),
+     * không ghi đè văn bản cũ và hỗ trợ chọn liên tiếp nhiều Emoji.
      */
     private void insertEmojiAtCaret(String emoji) {
         if (emoji == null || emoji.isEmpty() || inputField == null) return;
         try {
-            int start = inputField.getSelectionStart();
-            int end   = inputField.getSelectionEnd();
-            String current = inputField.getText();
-            int safeStart = Math.max(0, Math.min(start, current.length()));
-            int safeEnd   = Math.max(safeStart, Math.min(end, current.length()));
+            javax.swing.text.Document doc = inputField.getDocument();
+            int docLen = doc.getLength();
+            int start = inputField.isFocusOwner()
+                    ? Math.min(inputField.getSelectionStart(), inputField.getSelectionEnd())
+                    : lastInputCaretStart;
+            int end = inputField.isFocusOwner()
+                    ? Math.max(inputField.getSelectionStart(), inputField.getSelectionEnd())
+                    : lastInputCaretEnd;
 
-            String updated = current.substring(0, safeStart) + emoji + current.substring(safeEnd);
-            inputField.setText(updated);
+            int safeStart = Math.max(0, Math.min(start, docLen));
+            int safeEnd   = Math.max(safeStart, Math.min(end, docLen));
+
+            if (safeEnd > safeStart) {
+                doc.remove(safeStart, safeEnd - safeStart);
+            }
+            doc.insertString(safeStart, emoji, null);
+
             int newCaretPos = safeStart + emoji.length();
+            lastInputCaretStart = newCaretPos;
+            lastInputCaretEnd   = newCaretPos;
             inputField.setCaretPosition(newCaretPos);
+            inputField.repaint();
         } catch (Exception ex) {
             inputField.setText(inputField.getText() + emoji);
         }
     }
 
+    private static final int INFO_PANEL_WIDTH = 300;
+    private static final int INFO_PAD_X       = 16;
+
+    private static JPanel createRightInfoSection(LayoutManager layout, Border border) {
+        JPanel sec = new JPanel(layout) {
+            @Override public Dimension getMaximumSize() {
+                Dimension pref = getPreferredSize();
+                return new Dimension(Integer.MAX_VALUE, pref != null ? pref.height : Integer.MAX_VALUE);
+            }
+        };
+        sec.setBackground(Color.WHITE);
+        sec.setBorder(border);
+        sec.setAlignmentX(Component.CENTER_ALIGNMENT);
+        return sec;
+    }
+
+    private static JPanel createRightInfoBoxSection(Border border) {
+        JPanel sec = new JPanel() {
+            @Override public Dimension getMaximumSize() {
+                Dimension pref = getPreferredSize();
+                return new Dimension(Integer.MAX_VALUE, pref != null ? pref.height : Integer.MAX_VALUE);
+            }
+        };
+        sec.setLayout(new BoxLayout(sec, BoxLayout.Y_AXIS));
+        sec.setBackground(Color.WHITE);
+        sec.setBorder(border);
+        sec.setAlignmentX(Component.CENTER_ALIGNMENT);
+        return sec;
+    }
+
+    private static JComponent verticalStrut(int height) {
+        JComponent strut = (JComponent) Box.createVerticalStrut(height);
+        strut.setAlignmentX(Component.CENTER_ALIGNMENT);
+        return strut;
+    }
+
     private JPanel buildRightInfoPanel() {
         JPanel panel = new JPanel(new BorderLayout());
         panel.setBackground(Color.WHITE);
-        panel.setPreferredSize(new Dimension(300, 0));
+        panel.setPreferredSize(new Dimension(INFO_PANEL_WIDTH, 0));
+        panel.setMinimumSize(new Dimension(INFO_PANEL_WIDTH, 0));
         panel.setBorder(new MatteBorder(0, 1, 0, 0, ChatColor.DIVIDER));
 
         JPanel header = new JPanel(new BorderLayout());
         header.setBackground(Color.WHITE);
-        header.setPreferredSize(new Dimension(300, 63));
+        header.setPreferredSize(new Dimension(INFO_PANEL_WIDTH, 63));
         header.setBorder(new MatteBorder(0, 0, 1, 0, ChatColor.DIVIDER));
         JLabel title = new JLabel("Thông tin hội thoại", SwingConstants.CENTER);
         title.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 16));
         title.setForeground(ChatColor.TEXT_MAIN);
         header.add(title, BorderLayout.CENTER);
 
-        JPanel body = new JPanel();
-        body.setLayout(new BoxLayout(body, BoxLayout.Y_AXIS));
-        body.setBackground(Color.WHITE);
+        rightInfoBody = new RightInfoBodyPanel();
 
-        JPanel profileSec = new JPanel();
-        profileSec.setLayout(new BoxLayout(profileSec, BoxLayout.Y_AXIS));
-        profileSec.setBackground(Color.WHITE);
-        profileSec.setBorder(new CompoundBorder(
+        JPanel profileSec = createRightInfoBoxSection(new CompoundBorder(
                 new MatteBorder(0, 0, 6, 0, ChatColor.BG_PAGE),
-                new EmptyBorder(20, 16, 16, 16)));
+                new EmptyBorder(20, INFO_PAD_X, 16, INFO_PAD_X)));
 
         infoAvatar = new AvatarLabel(GROUP_LABEL, true, 60);
         infoAvatar.setAlignmentX(Component.CENTER_ALIGNMENT);
 
-        infoNameLbl = new JLabel(GROUP_LABEL);
+        infoNameLbl = new JLabel(GROUP_LABEL, SwingConstants.CENTER);
         infoNameLbl.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 16));
         infoNameLbl.setForeground(ChatColor.TEXT_MAIN);
         infoNameLbl.setAlignmentX(Component.CENTER_ALIGNMENT);
+        infoNameLbl.setMinimumSize(new Dimension(0, infoNameLbl.getPreferredSize().height));
+        infoNameLbl.setMaximumSize(new Dimension(Integer.MAX_VALUE, infoNameLbl.getPreferredSize().height));
 
-        JPanel quickActions = new JPanel(new GridLayout(1, 3, 8, 0));
+        JPanel quickActions = new JPanel(new GridLayout(1, 3, 8, 0)) {
+            @Override public Dimension getMaximumSize() {
+                Dimension pref = getPreferredSize();
+                return new Dimension(Integer.MAX_VALUE, pref != null ? pref.height : Integer.MAX_VALUE);
+            }
+        };
         quickActions.setOpaque(false);
-        quickActions.setMaximumSize(new Dimension(260, 68));
+        quickActions.setAlignmentX(Component.CENTER_ALIGNMENT);
         quickActions.add(buildCircleActionItem(ZaloVectorIcon.Type.BELL,      ChatColor.ICON_EMOJI, "<html><center>Tắt thông<br>báo</center></html>"));
         quickActions.add(buildCircleActionItem(ZaloVectorIcon.Type.PIN,       ChatColor.ICON_CUT,   "<html><center>Ghim hội<br>thoại</center></html>"));
         quickActions.add(buildCircleActionItem(ZaloVectorIcon.Type.GROUP_ADD, ChatColor.ICON_GROUP, "<html><center>Tạo nhóm<br>trò chuyện</center></html>"));
 
         profileSec.add(infoAvatar);
-        profileSec.add(Box.createVerticalStrut(10));
+        profileSec.add(verticalStrut(10));
         profileSec.add(infoNameLbl);
-        profileSec.add(Box.createVerticalStrut(14));
+        profileSec.add(verticalStrut(14));
         profileSec.add(quickActions);
 
-        JPanel metaSec = new JPanel();
-        metaSec.setLayout(new BoxLayout(metaSec, BoxLayout.Y_AXIS));
-        metaSec.setBackground(Color.WHITE);
-        metaSec.setBorder(new CompoundBorder(
+        JPanel metaSec = createRightInfoBoxSection(new CompoundBorder(
                 new MatteBorder(0, 0, 6, 0, ChatColor.BG_PAGE),
-                new EmptyBorder(12, 16, 12, 16)));
+                new EmptyBorder(12, INFO_PAD_X, 12, INFO_PAD_X)));
 
         JLabel reminderRow = new JLabel("Danh sách nhắc hẹn",
                 new ZaloVectorIcon(ZaloVectorIcon.Type.REMINDER, 18, ChatColor.ICON_CUT), SwingConstants.LEFT);
         reminderRow.setIconTextGap(10);
         reminderRow.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 13));
         reminderRow.setForeground(ChatColor.TEXT_MAIN);
+        reminderRow.setAlignmentX(Component.CENTER_ALIGNMENT);
+        reminderRow.setMinimumSize(new Dimension(0, reminderRow.getPreferredSize().height));
+        reminderRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, reminderRow.getPreferredSize().height));
 
         JLabel commonGroupRow = new JLabel("1 nhóm chung",
                 new ZaloVectorIcon(ZaloVectorIcon.Type.GROUP_ADD, 18, ChatColor.ICON_GROUP), SwingConstants.LEFT);
         commonGroupRow.setIconTextGap(10);
         commonGroupRow.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 13));
         commonGroupRow.setForeground(ChatColor.TEXT_MAIN);
+        commonGroupRow.setAlignmentX(Component.CENTER_ALIGNMENT);
+        commonGroupRow.setMinimumSize(new Dimension(0, commonGroupRow.getPreferredSize().height));
+        commonGroupRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, commonGroupRow.getPreferredSize().height));
 
         metaSec.add(reminderRow);
-        metaSec.add(Box.createVerticalStrut(10));
+        metaSec.add(verticalStrut(10));
         metaSec.add(commonGroupRow);
 
-        JPanel mediaSec = new JPanel(new BorderLayout(0, 10));
-        mediaSec.setBackground(Color.WHITE);
-        mediaSec.setBorder(new CompoundBorder(
+        JPanel mediaSec = createRightInfoSection(new BorderLayout(0, 10), new CompoundBorder(
                 new MatteBorder(0, 0, 6, 0, ChatColor.BG_PAGE),
-                new EmptyBorder(12, 16, 14, 16)));
+                new EmptyBorder(12, INFO_PAD_X, 14, INFO_PAD_X)));
 
         JLabel mediaHeader = new JLabel("Ảnh/Video",
                 new ZaloVectorIcon(ZaloVectorIcon.Type.MEDIA_GALLERY, 18, ChatColor.ICON_IMAGE), SwingConstants.LEFT);
@@ -1220,10 +1355,10 @@ public class ChatUI extends JFrame {
         mediaHeader.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 14));
         mediaHeader.setForeground(ChatColor.TEXT_MAIN);
 
-        infoMediaGridPanel = new JPanel(new GridLayout(2, 4, 6, 6));
+        infoMediaGridPanel = new JPanel();
         infoMediaGridPanel.setOpaque(false);
 
-        JButton viewAllMediaBtn = new JButton("Xem tất cả");
+        viewAllMediaBtn = new JButton("Xem tất cả");
         viewAllMediaBtn.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
         viewAllMediaBtn.setForeground(ChatColor.TEXT_MAIN);
         viewAllMediaBtn.setBackground(new Color(0xEAEDF0));
@@ -1235,9 +1370,8 @@ public class ChatUI extends JFrame {
         mediaSec.add(infoMediaGridPanel, BorderLayout.CENTER);
         mediaSec.add(viewAllMediaBtn,    BorderLayout.SOUTH);
 
-        JPanel fileSec = new JPanel(new BorderLayout(0, 10));
-        fileSec.setBackground(Color.WHITE);
-        fileSec.setBorder(new EmptyBorder(12, 16, 16, 16));
+        JPanel fileSec = createRightInfoSection(new BorderLayout(0, 10),
+                new EmptyBorder(12, INFO_PAD_X, 16, INFO_PAD_X));
 
         JLabel fileHeader = new JLabel("File",
                 new ZaloVectorIcon(ZaloVectorIcon.Type.FILE_FOLDER, 18, ChatColor.ICON_ATTACH), SwingConstants.LEFT);
@@ -1252,15 +1386,20 @@ public class ChatUI extends JFrame {
         fileSec.add(fileHeader,        BorderLayout.NORTH);
         fileSec.add(infoFileListPanel, BorderLayout.CENTER);
 
-        body.add(profileSec);
-        body.add(metaSec);
-        body.add(mediaSec);
-        body.add(fileSec);
+        JComponent bottomGlue = (JComponent) Box.createVerticalGlue();
+        bottomGlue.setAlignmentX(Component.CENTER_ALIGNMENT);
+
+        rightInfoBody.add(profileSec);
+        rightInfoBody.add(metaSec);
+        rightInfoBody.add(mediaSec);
+        rightInfoBody.add(fileSec);
+        rightInfoBody.add(bottomGlue);
 
         refreshRightInfoSharedContent();
 
-        JScrollPane scroll = new JScrollPane(body);
+        JScrollPane scroll = new JScrollPane(rightInfoBody);
         scroll.setBorder(null);
+        scroll.getViewport().setBackground(Color.WHITE);
         scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         scroll.getVerticalScrollBar().setUnitIncrement(16);
 
@@ -1321,7 +1460,7 @@ public class ChatUI extends JFrame {
         circle.addMouseListener(hoverAdapter);
 
         item.add(circle);
-        item.add(Box.createVerticalStrut(4));
+        item.add(verticalStrut(4));
         item.add(txt);
         return item;
     }
@@ -1340,38 +1479,82 @@ public class ChatUI extends JFrame {
             else docEntries.add(fe);
         }
 
-        for (int i = 0; i < 8; i++) {
-            JPanel thumb = new JPanel(new BorderLayout());
-            thumb.setPreferredSize(new Dimension(54, 54));
-            thumb.setBackground(new Color(0xF0F2F5));
-            thumb.setBorder(new LineBorder(new Color(0xE2E8F0), 1, true));
+        if (imageEntries.isEmpty()) {
+            infoMediaGridPanel.setLayout(new BorderLayout());
+            JLabel emptyMediaLbl = new JLabel("Chưa có ảnh/video", SwingConstants.LEFT);
+            emptyMediaLbl.setFont(ChatColor.FONT_SMALL);
+            emptyMediaLbl.setForeground(ChatColor.TEXT_SUB);
+            infoMediaGridPanel.add(emptyMediaLbl, BorderLayout.CENTER);
+            if (viewAllMediaBtn != null) viewAllMediaBtn.setVisible(false);
+        } else {
+            int displayCount = Math.min(8, imageEntries.size());
+            int cols = 4;
+            int rows = (displayCount + cols - 1) / cols;
+            infoMediaGridPanel.setLayout(new GridLayout(rows, cols, 6, 6));
+            if (viewAllMediaBtn != null) viewAllMediaBtn.setVisible(true);
 
-            if (i < imageEntries.size()) {
+            for (int i = 0; i < displayCount; i++) {
                 FileEntry imgFe = imageEntries.get(imageEntries.size() - 1 - i);
+                BufferedImage loadedBi = null;
                 if (imgFe.file() != null && imgFe.file().exists()) {
                     try {
-                        BufferedImage bi = ImageIO.read(imgFe.file());
-                        if (bi != null) {
-                            Image scaled = bi.getScaledInstance(54, 54, Image.SCALE_SMOOTH);
-                            JLabel pic = new JLabel(new ImageIcon(scaled));
-                            pic.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-                            pic.addMouseListener(new MouseAdapter() {
-                                @Override public void mouseClicked(MouseEvent e) {
-                                    ChatFile.openImageViewer(imgFe.name(), imgFe.file(), bi);
-                                }
-                            });
-                            thumb.add(pic, BorderLayout.CENTER);
-                        }
+                        loadedBi = ImageIO.read(imgFe.file());
                     } catch (Exception ignored) {}
                 }
+                final BufferedImage bi = loadedBi;
+                JPanel thumb = new JPanel(new BorderLayout()) {
+                    @Override protected void paintComponent(Graphics g) {
+                        super.paintComponent(g);
+                        if (bi != null) {
+                            int w = getWidth();
+                            int h = getHeight();
+                            if (w > 0 && h > 0) {
+                                double scale = Math.max((double) w / bi.getWidth(), (double) h / bi.getHeight());
+                                int sw = (int) Math.ceil(bi.getWidth() * scale);
+                                int sh = (int) Math.ceil(bi.getHeight() * scale);
+                                int sx = (w - sw) / 2;
+                                int sy = (h - sh) / 2;
+                                Graphics2D g2 = (Graphics2D) g.create();
+                                g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                                g2.drawImage(bi, sx, sy, sw, sh, null);
+                                g2.dispose();
+                            }
+                        }
+                    }
+                };
+                thumb.setPreferredSize(new Dimension(58, 58));
+                thumb.setMinimumSize(new Dimension(0, 58));
+                thumb.setBackground(new Color(0xF0F2F5));
+                thumb.setBorder(new LineBorder(new Color(0xE2E8F0), 1, true));
+                if (bi != null) {
+                    thumb.setToolTipText(imgFe.name());
+                    thumb.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+                    thumb.addMouseListener(new MouseAdapter() {
+                        @Override public void mouseClicked(MouseEvent e) {
+                            ChatFile.openImageViewer(imgFe.name(), imgFe.file(), bi);
+                        }
+                    });
+                }
+                infoMediaGridPanel.add(thumb);
             }
-            infoMediaGridPanel.add(thumb);
+
+            int totalSlots = rows * cols;
+            for (int i = displayCount; i < totalSlots; i++) {
+                JPanel spacer = new JPanel();
+                spacer.setOpaque(false);
+                spacer.setPreferredSize(new Dimension(58, 58));
+                spacer.setMinimumSize(new Dimension(0, 58));
+                infoMediaGridPanel.add(spacer);
+            }
         }
 
         if (docEntries.isEmpty()) {
-            JLabel emptyLbl = new JLabel("Chưa có tệp đính kèm");
+            JLabel emptyLbl = new JLabel("Chưa có tệp đính kèm", SwingConstants.LEFT);
             emptyLbl.setFont(ChatColor.FONT_SMALL);
             emptyLbl.setForeground(ChatColor.TEXT_SUB);
+            emptyLbl.setAlignmentX(Component.CENTER_ALIGNMENT);
+            emptyLbl.setMinimumSize(new Dimension(0, emptyLbl.getPreferredSize().height));
+            emptyLbl.setMaximumSize(new Dimension(Integer.MAX_VALUE, emptyLbl.getPreferredSize().height));
             infoFileListPanel.add(emptyLbl);
         } else {
             for (int i = docEntries.size() - 1; i >= Math.max(0, docEntries.size() - 5); i--) {
@@ -1379,19 +1562,26 @@ public class ChatUI extends JFrame {
                 JPanel row = new JPanel(new BorderLayout(10, 0));
                 row.setOpaque(false);
                 row.setBorder(new EmptyBorder(6, 0, 6, 0));
-                row.setMaximumSize(new Dimension(268, 52));
+                row.setAlignmentX(Component.CENTER_ALIGNMENT);
+                row.setMinimumSize(new Dimension(0, 50));
+                row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 52));
 
                 JComponent badge = ChatFile.buildFileTypeBadge(fe.name());
                 badge.setPreferredSize(new Dimension(34, 38));
 
                 JPanel meta = new JPanel(new BorderLayout(0, 2));
                 meta.setOpaque(false);
+                meta.setMinimumSize(new Dimension(0, 38));
+                meta.setPreferredSize(new Dimension(0, 38));
                 JLabel fn = new JLabel(fe.name());
                 fn.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
                 fn.setForeground(ChatColor.TEXT_MAIN);
+                fn.setToolTipText(fe.name());
+                fn.setMinimumSize(new Dimension(0, 18));
 
                 JPanel sub = new JPanel(new BorderLayout());
                 sub.setOpaque(false);
+                sub.setMinimumSize(new Dimension(0, 16));
                 JLabel sz = new JLabel(ChatFile.formatSize(fe.size()));
                 sz.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
                 sz.setForeground(ChatColor.TEXT_SUB);
@@ -1413,6 +1603,10 @@ public class ChatUI extends JFrame {
         infoFileListPanel.repaint();
         infoMediaGridPanel.revalidate();
         infoMediaGridPanel.repaint();
+        if (rightInfoBody != null) {
+            rightInfoBody.revalidate();
+            rightInfoBody.repaint();
+        }
     }
 
     private void switchConversation(String convId, String label) {

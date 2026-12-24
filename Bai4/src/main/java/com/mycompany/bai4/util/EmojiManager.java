@@ -17,10 +17,7 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * Trung tâm quản lý kho Emoji đa sắc, bộ nhớ đệm hình ảnh (Cache),
  * tìm kiếm song ngữ Việt - Anh, lưu trữ Emoji gần đây theo tài khoản
- * và ánh xạ chuỗi Unicode Emoji sang hình ảnh màu sắc trong tin nhắn.
- *
- * Hỗ trợ nạp tài nguyên PNG offline từ thư mục /emojis/ (chuẩn Twemoji CC-BY 4.0 / OpenMoji)
- * kết hợp bộ dựng Vector Graphics2D đa sắc nội bộ giúp hoạt động 100% offline.
+ * và phân tích chuỗi Unicode Emoji (bao gồm ZWJ, Skin Tone, Cờ quốc gia).
  */
 public class EmojiManager {
 
@@ -122,6 +119,7 @@ public class EmojiManager {
         add(Category.SMILEYS, "😡", "Giận đỏ mặt", "rage furious pouting cuc gian");
         add(Category.SMILEYS, "🤬", "Tức điên lên", "cursing swearing angry gian");
         add(Category.SMILEYS, "🤯", "Nổ tung đầu", "exploding head mind blown bat ngo");
+        add(Category.SMILEYS, "😮", "Ngạc nhiên", "open mouth surprised wow ngac nhien");
         add(Category.SMILEYS, "😳", "Đỏ mặt ngạc nhiên", "flushed surprised ngac nhien");
         add(Category.SMILEYS, "🥵", "Nóng bức", "hot sweating nong");
         add(Category.SMILEYS, "🥶", "Đóng băng lạnh giá", "cold freezing lanh");
@@ -136,7 +134,7 @@ public class EmojiManager {
         add(Category.SMILEYS, "😷", "Đeo khẩu trang", "mask sick doctor khau trang om");
         add(Category.SMILEYS, "🤒", "Bị sốt", "thermometer fever sick bi sot");
         add(Category.SMILEYS, "🤕", "Băng đầu", "head bandage hurt bi thuong");
-        add(Category.SMILEYS, "😮", "Ngạc nhiên", "open mouth surprised wow ngac nhien");
+
         // ── 3. Con người và cơ thể (PEOPLE) ──
         add(Category.PEOPLE, "👍", "Thích / Tuyệt vời", "thumbs up like good ok tot thich");
         add(Category.PEOPLE, "👎", "Không thích", "thumbs down dislike bad che");
@@ -382,7 +380,6 @@ public class EmojiManager {
                 }
             } catch (IOException ignored) {}
         }
-        // Nếu tài khoản mới chưa có lịch sử, gợi ý sẵn 16 Emoji thông dụng nhất
         if (result.isEmpty()) {
             String[] defaults = {"😂", "❤️", "👍", "🥰", "😭", "🙏", "🎉", "🔥", "😀", "😎", "🤔", "🌹", "✅", "🤝", "☕", "🇻🇳"};
             for (String d : defaults) {
@@ -432,7 +429,6 @@ public class EmojiManager {
     }
 
     private static BufferedImage renderEmojiImage(String unicode, int size) {
-        // 1. Ưu tiên đọc từ tài nguyên PNG đóng gói trong project (/emojis/<codepoint>.png) nếu có
         String hexName = toCodePointHexFileName(unicode);
         try (InputStream is = EmojiManager.class.getResourceAsStream("/emojis/" + hexName + ".png")) {
             if (is != null) {
@@ -449,7 +445,6 @@ public class EmojiManager {
             }
         } catch (Exception ignored) {}
 
-        // 2. Render trực tiếp bằng Bộ kết xuất Vector Đa Sắc (Đảm bảo 100% offline, sắc nét trên mọi OS)
         return EmojiArtRenderer.render(unicode, size);
     }
 
@@ -467,14 +462,11 @@ public class EmojiManager {
     }
 
     // ══════════════════════════════════════════════════════════════════════════
-    // Phân tích văn bản & Hiển thị Emoji màu sắc trong khung hội thoại
+    // Phân tích chuỗi Unicode Emoji hoàn chỉnh (Hỗ trợ Surrogate, ZWJ, Skin Tone, Cờ)
     // ══════════════════════════════════════════════════════════════════════════
 
     public record TextSegment(boolean isEmoji, String content) {}
 
-    /**
-     * Tách chuỗi tin nhắn thành các đoạn văn bản thường và các Emoji.
-     */
     public static List<TextSegment> tokenizeMessage(String text) {
         List<TextSegment> segments = new ArrayList<>();
         if (text == null || text.isEmpty()) return segments;
@@ -484,52 +476,82 @@ public class EmojiManager {
         final int len = text.length();
 
         while (i < len) {
+            // 1. Ưu tiên khớp Emoji đã có trong danh mục (khớp từ dài đến ngắn)
             String matchedEmoji = matchKnownEmojiAt(text, i);
             if (matchedEmoji != null) {
                 if (plainBuffer.length() > 0) {
                     segments.add(new TextSegment(false, plainBuffer.toString()));
                     plainBuffer.setLength(0);
                 }
-                segments.add(new TextSegment(true, matchedEmoji));
+                StringBuilder cluster = new StringBuilder(matchedEmoji);
                 i += matchedEmoji.length();
-                // Bỏ qua variation selector thừa ngay phía sau nếu có
+                i = consumeEmojiModifiersAndZwj(text, i, cluster);
+                segments.add(new TextSegment(true, cluster.toString()));
+                continue;
+            }
+
+            int cp = text.codePointAt(i);
+            int charCount = Character.charCount(cp);
+
+            // 2. Xử lý Keycap Emoji (vd: 1️⃣, #️⃣, *️⃣)
+            if (isKeycapBase(cp) && isFollowedByKeycap(text, i + charCount)) {
+                if (plainBuffer.length() > 0) {
+                    segments.add(new TextSegment(false, plainBuffer.toString()));
+                    plainBuffer.setLength(0);
+                }
+                StringBuilder cluster = new StringBuilder();
+                cluster.appendCodePoint(cp);
+                i += charCount;
                 while (i < len) {
-                    int nextCp = text.codePointAt(i);
-                    if (nextCp == 0xFE0F || nextCp == 0xFE0E) {
-                        i += Character.charCount(nextCp);
+                    int ncp = text.codePointAt(i);
+                    if (ncp == 0xFE0F || ncp == 0x20E3) {
+                        cluster.appendCodePoint(ncp);
+                        i += Character.charCount(ncp);
+                        if (ncp == 0x20E3) break;
                     } else {
                         break;
                     }
                 }
-            } else {
-                int cp = text.codePointAt(i);
-                int charCount = Character.charCount(cp);
-                // Phát hiện Emoji Unicode mở rộng ngoài danh mục chuẩn
-                if (isGenericEmojiCodePoint(cp)) {
+                segments.add(new TextSegment(true, cluster.toString()));
+                continue;
+            }
+
+            // 3. Xử lý cặp Regional Indicator cho cờ quốc gia mở rộng (2 code point liên tiếp)
+            if (isRegionalIndicator(cp) && (i + charCount) < len) {
+                int nextCp = text.codePointAt(i + charCount);
+                if (isRegionalIndicator(nextCp)) {
                     if (plainBuffer.length() > 0) {
                         segments.add(new TextSegment(false, plainBuffer.toString()));
                         plainBuffer.setLength(0);
                     }
-                    StringBuilder cluster = new StringBuilder();
-                    cluster.appendCodePoint(cp);
-                    i += charCount;
-                    while (i < len) {
-                        int nextCp = text.codePointAt(i);
-                        if (nextCp == 0xFE0F || nextCp == 0xFE0E || nextCp == 0x200D
-                                || (nextCp >= 0x1F3FB && nextCp <= 0x1F3FF)) {
-                            cluster.appendCodePoint(nextCp);
-                            i += Character.charCount(nextCp);
-                        } else {
-                            break;
-                        }
-                    }
-                    segments.add(new TextSegment(true, cluster.toString()));
-                } else {
-                    plainBuffer.appendCodePoint(cp);
-                    i += charCount;
+                    StringBuilder flag = new StringBuilder();
+                    flag.appendCodePoint(cp);
+                    flag.appendCodePoint(nextCp);
+                    i += charCount + Character.charCount(nextCp);
+                    segments.add(new TextSegment(true, flag.toString()));
+                    continue;
                 }
             }
+
+            // 4. Xử lý các Emoji Unicode mở rộng khác + tổ hợp ZWJ / Skin tone
+            if (isGenericEmojiCodePoint(cp)) {
+                if (plainBuffer.length() > 0) {
+                    segments.add(new TextSegment(false, plainBuffer.toString()));
+                    plainBuffer.setLength(0);
+                }
+                StringBuilder cluster = new StringBuilder();
+                cluster.appendCodePoint(cp);
+                i += charCount;
+                i = consumeEmojiModifiersAndZwj(text, i, cluster);
+                segments.add(new TextSegment(true, cluster.toString()));
+                continue;
+            }
+
+            // 5. Ký tự văn bản thông thường (giữ nguyên 100% tiếng Việt có dấu)
+            plainBuffer.appendCodePoint(cp);
+            i += charCount;
         }
+
         if (plainBuffer.length() > 0) {
             segments.add(new TextSegment(false, plainBuffer.toString()));
         }
@@ -537,23 +559,80 @@ public class EmojiManager {
     }
 
     /**
-     * Kiểm tra tin nhắn có phải chỉ gồm từ 1-3 Emoji (để hiển thị Jumbo Emoji lớn).
+     * Gom các ký tự mở rộng đi liền sau một Emoji gốc:
+     * Variation Selector (U+FE0F/U+FE0E), Skin Tone (U+1F3FB..U+1F3FF),
+     * và tổ hợp ZWJ (U+200D + Emoji nối tiếp như 👨‍👩‍👧‍👦, 👩‍💻).
      */
-    public static boolean isJumboEmojiOnly(List<TextSegment> segments) {
-        if (segments == null || segments.isEmpty()) return false;
+    private static int consumeEmojiModifiersAndZwj(String text, int index, StringBuilder cluster) {
+        final int len = text.length();
+        while (index < len) {
+            int nextCp = text.codePointAt(index);
+            if (nextCp == 0xFE0F || nextCp == 0xFE0E || isSkinToneModifier(nextCp)) {
+                cluster.appendCodePoint(nextCp);
+                index += Character.charCount(nextCp);
+            } else if (nextCp == 0x200D) {
+                cluster.appendCodePoint(nextCp);
+                index += Character.charCount(nextCp);
+                // Nối tiếp Emoji đứng ngay sau ZWJ
+                if (index < len) {
+                    int joinedCp = text.codePointAt(index);
+                    cluster.appendCodePoint(joinedCp);
+                    index += Character.charCount(joinedCp);
+                }
+            } else {
+                break;
+            }
+        }
+        return index;
+    }
+
+    private static boolean isSkinToneModifier(int cp) {
+        return cp >= 0x1F3FB && cp <= 0x1F3FF;
+    }
+
+    private static boolean isRegionalIndicator(int cp) {
+        return cp >= 0x1F1E6 && cp <= 0x1F1FF;
+    }
+
+    private static boolean isKeycapBase(int cp) {
+        return (cp >= '0' && cp <= '9') || cp == '#' || cp == '*';
+    }
+
+    private static boolean isFollowedByKeycap(String text, int idx) {
+        if (idx >= text.length()) return false;
+        int cp1 = text.codePointAt(idx);
+        if (cp1 == 0x20E3) return true;
+        if (cp1 == 0xFE0F) {
+            int nextIdx = idx + Character.charCount(cp1);
+            return nextIdx < text.length() && text.codePointAt(nextIdx) == 0x20E3;
+        }
+        return false;
+    }
+
+    /**
+     * Nếu tin nhắn chỉ gồm các Emoji (không có văn bản), trả về số lượng Emoji.
+     * Nếu có chứa văn bản bất kỳ, trả về 0.
+     */
+    public static int countEmojisIfEmojiOnly(List<TextSegment> segments) {
+        if (segments == null || segments.isEmpty()) return 0;
         int emojiCount = 0;
         for (TextSegment seg : segments) {
             if (seg.isEmoji()) {
                 emojiCount++;
             } else if (!seg.content().trim().isEmpty()) {
-                return false;
+                return 0;
             }
         }
-        return emojiCount >= 1 && emojiCount <= 3;
+        return emojiCount;
+    }
+
+    public static boolean isJumboEmojiOnly(List<TextSegment> segments) {
+        int count = countEmojisIfEmojiOnly(segments);
+        return count >= 1 && count <= 3;
     }
 
     /**
-     * Đổ nội dung văn bản kết hợp hình ảnh Emoji đa sắc vào JTextPane.
+     * Giữ tương thích ngược cho JTextPane (gắn key duy nhất cho mỗi icon để tránh Swing gộp phần tử).
      */
     public static void populateTextPaneWithColoredEmojis(JTextPane pane, String text, Font font, Color textColor, int emojiSize) {
         StyledDocument doc = pane.getStyledDocument();
@@ -568,6 +647,7 @@ public class EmojiManager {
         StyleConstants.setForeground(textAttr, textColor);
 
         List<TextSegment> segments = tokenizeMessage(text);
+        int iconSeq = 0;
         for (TextSegment seg : segments) {
             try {
                 if (seg.isEmoji()) {
@@ -575,7 +655,8 @@ public class EmojiManager {
                     if (icon != null) {
                         SimpleAttributeSet iconAttr = new SimpleAttributeSet();
                         StyleConstants.setIcon(iconAttr, icon);
-                        doc.insertString(doc.getLength(), seg.content(), iconAttr);
+                        iconAttr.addAttribute("emojiSeqId", iconSeq++);
+                        doc.insertString(doc.getLength(), " ", iconAttr);
                     } else {
                         doc.insertString(doc.getLength(), seg.content(), textAttr);
                     }
@@ -630,26 +711,21 @@ public class EmojiManager {
 
             String clean = stripVariationSelector(unicode);
 
-            // 1. Nhóm Cờ quốc gia (Vẽ vector chính xác 100% vì Windows không có font cờ)
             if (drawCountryFlag(g2, clean, size)) {
                 g2.dispose();
                 return img;
             }
 
-            // 2. Nhóm Mặt cười & Cảm xúc (Vẽ khuôn mặt 3D Gradient vàng cam chuẩn Zalo/Messenger)
             if (drawExpressiveSmiley(g2, clean, size)) {
                 g2.dispose();
                 return img;
             }
 
-            // 3. Nhóm Trái tim & Biểu tượng đặc trưng (Đổ màu Gradient rực rỡ)
             if (drawColorfulSymbol(g2, clean, size)) {
                 g2.dispose();
                 return img;
             }
 
-            // 4. Các Emoji Đồ vật, Động vật, Đồ ăn, Cử chỉ tay:
-            // Vẽ huy hiệu nền Pastel đa sắc hài hòa theo danh mục + Glyph kết hợp lớp phủ màu
             drawStyledBadgeEmoji(g2, unicode, clean, size);
 
             g2.dispose();
@@ -667,14 +743,14 @@ public class EmojiManager {
             Shape clip = new RoundRectangle2D.Float(x, y, w, h, arc, arc);
 
             switch (clean) {
-                case "🇻🇳" -> { // Việt Nam
+                case "🇻🇳" -> {
                     g2.setClip(clip);
                     g2.setColor(new Color(0xDA251D));
                     g2.fillRect(x, y, w, h);
                     g2.setColor(new Color(0xFFFF00));
                     fillStar(g2, x + w / 2.0, y + h / 2.0, h * 0.30, h * 0.12);
                 }
-                case "🇯🇵" -> { // Nhật Bản
+                case "🇯🇵" -> {
                     g2.setClip(clip);
                     g2.setColor(Color.WHITE);
                     g2.fillRect(x, y, w, h);
@@ -682,7 +758,7 @@ public class EmojiManager {
                     int r = (int) (h * 0.30);
                     g2.fillOval(x + w / 2 - r, y + h / 2 - r, r * 2, r * 2);
                 }
-                case "🇰🇷" -> { // Hàn Quốc
+                case "🇰🇷" -> {
                     g2.setClip(clip);
                     g2.setColor(Color.WHITE);
                     g2.fillRect(x, y, w, h);
@@ -692,7 +768,7 @@ public class EmojiManager {
                     g2.setColor(new Color(0x0047A0));
                     g2.fillArc(x + w / 2 - r, y + h / 2 - r, r * 2, r * 2, 180, 180);
                 }
-                case "🇺🇸" -> { // Mỹ
+                case "🇺🇸" -> {
                     g2.setClip(clip);
                     g2.setColor(Color.WHITE);
                     g2.fillRect(x, y, w, h);
@@ -704,7 +780,7 @@ public class EmojiManager {
                     g2.setColor(new Color(0x3C3B6E));
                     g2.fillRect(x, y, (int) (w * 0.45), (int) (h * 0.55));
                 }
-                case "🇬🇧" -> { // Anh
+                case "🇬🇧" -> {
                     g2.setClip(clip);
                     g2.setColor(new Color(0x012169));
                     g2.fillRect(x, y, w, h);
@@ -718,7 +794,7 @@ public class EmojiManager {
                     g2.fillRect(x + w / 2 - 2, y, 4, h);
                     g2.fillRect(x, y + h / 2 - 2, w, 4);
                 }
-                case "🇫🇷" -> { // Pháp
+                case "🇫🇷" -> {
                     g2.setClip(clip);
                     g2.setColor(new Color(0x0055A4));
                     g2.fillRect(x, y, w / 3, h);
@@ -727,7 +803,7 @@ public class EmojiManager {
                     g2.setColor(new Color(0xEF4135));
                     g2.fillRect(x + 2 * (w / 3), y, w - 2 * (w / 3), h);
                 }
-                case "🇩🇪" -> { // Đức
+                case "🇩🇪" -> {
                     g2.setClip(clip);
                     g2.setColor(new Color(0x111111));
                     g2.fillRect(x, y, w, h / 3);
@@ -736,14 +812,14 @@ public class EmojiManager {
                     g2.setColor(new Color(0xFFCE00));
                     g2.fillRect(x, y + 2 * (h / 3), w, h - 2 * (h / 3));
                 }
-                case "🇨🇳" -> { // Trung Quốc
+                case "🇨🇳" -> {
                     g2.setClip(clip);
                     g2.setColor(new Color(0xEE1C25));
                     g2.fillRect(x, y, w, h);
                     g2.setColor(new Color(0xFFFF00));
                     fillStar(g2, x + w * 0.25, y + h * 0.35, h * 0.20, h * 0.08);
                 }
-                case "🇹🇭" -> { // Thái Lan
+                case "🇹🇭" -> {
                     g2.setClip(clip);
                     g2.setColor(new Color(0xA51931));
                     g2.fillRect(x, y, w, h);
@@ -752,7 +828,7 @@ public class EmojiManager {
                     g2.setColor(new Color(0x2D2A4A));
                     g2.fillRect(x, y + h / 3, w, h / 3);
                 }
-                case "🇸🇬" -> { // Singapore
+                case "🇸🇬" -> {
                     g2.setClip(clip);
                     g2.setColor(new Color(0xEF3340));
                     g2.fillRect(x, y, w, h / 2);
@@ -793,7 +869,6 @@ public class EmojiManager {
             int pad = Math.max(1, s / 14);
             int d = s - pad * 2;
 
-            // Màu nền khuôn mặt theo cảm xúc
             Color topCol = new Color(0xFFE259);
             Color botCol = new Color(0xFFA751);
             if (u.equals("😡") || u.equals("🤬") || u.equals("🥵")) {
@@ -808,12 +883,10 @@ public class EmojiManager {
             g2.setPaint(faceGrad);
             g2.fillOval(pad, pad, d, d);
 
-            // Viền ấm 3D quanh mặt
             g2.setColor(new Color(0, 0, 0, 35));
             g2.setStroke(new BasicStroke(Math.max(1f, s * 0.04f)));
             g2.drawOval(pad, pad, d, d);
 
-            // Má hồng cho các mặt cười dễ thương
             if ("😊🥰😍😘🥳🥺😳🤗".contains(u)) {
                 g2.setColor(new Color(0xFF5E7E, true));
                 g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.45f));
@@ -824,7 +897,6 @@ public class EmojiManager {
                 g2.setComposite(AlphaComposite.SrcOver);
             }
 
-            // Vẽ các chi tiết đặc trưng nổi bật (kính râm, mắt tim, nước mắt, vòng thiên thần...)
             Color featureDark = new Color(0x3D2314);
             g2.setColor(featureDark);
             float strokeW = Math.max(1.5f, s * 0.075f);
@@ -842,7 +914,6 @@ public class EmojiManager {
                     return true;
                 }
                 case "😎" -> {
-                    // Kính râm đen cực ngầu
                     g2.setColor(new Color(0x1E293B));
                     g2.fillRoundRect((int) (s * 0.16), (int) (s * 0.30), (int) (s * 0.30), (int) (s * 0.20), 4, 4);
                     g2.fillRoundRect((int) (s * 0.54), (int) (s * 0.30), (int) (s * 0.30), (int) (s * 0.20), 4, 4);
@@ -852,7 +923,6 @@ public class EmojiManager {
                     return true;
                 }
                 case "😂", "🤣" -> {
-                    // Mắt cười híp + giọt nước mắt xanh
                     g2.draw(new Arc2D.Double(s * 0.22, s * 0.32, s * 0.20, s * 0.16, 0, 180, Arc2D.OPEN));
                     g2.draw(new Arc2D.Double(s * 0.58, s * 0.32, s * 0.20, s * 0.16, 0, 180, Arc2D.OPEN));
                     g2.setColor(new Color(0x991B1B));
@@ -866,7 +936,6 @@ public class EmojiManager {
                     int er = Math.max(2, s / 11);
                     g2.fillOval((int) (s * 0.32) - er, (int) (s * 0.38) - er, er * 2, er * 2);
                     g2.fillOval((int) (s * 0.68) - er, (int) (s * 0.38) - er, er * 2, er * 2);
-                    // Dòng nước mắt xanh
                     g2.setColor(new Color(0x38BDF8));
                     g2.fillRoundRect((int) (s * 0.27), (int) (s * 0.45), Math.max(3, s / 9), (int) (s * 0.34), 4, 4);
                     if (u.equals("😭")) {
@@ -874,6 +943,15 @@ public class EmojiManager {
                     }
                     g2.setColor(featureDark);
                     g2.draw(new Arc2D.Double(s * 0.32, s * 0.62, s * 0.36, s * 0.22, 15, 150, Arc2D.OPEN));
+                    return true;
+                }
+                case "😮" -> {
+                    int er = Math.max(2, s / 11);
+                    g2.fillOval((int) (s * 0.33) - er, (int) (s * 0.36) - er, er * 2, er * 2);
+                    g2.fillOval((int) (s * 0.67) - er, (int) (s * 0.36) - er, er * 2, er * 2);
+                    int mw = Math.max(5, (int) (s * 0.22));
+                    int mh = Math.max(6, (int) (s * 0.28));
+                    g2.fillOval((s - mw) / 2, (int) (s * 0.54), mw, mh);
                     return true;
                 }
                 case "😘" -> {
@@ -885,7 +963,6 @@ public class EmojiManager {
                     return true;
                 }
                 case "😡", "😠", "🤬" -> {
-                    // Lông mày giận dữ
                     g2.drawLine((int) (s * 0.22), (int) (s * 0.30), (int) (s * 0.42), (int) (s * 0.38));
                     g2.drawLine((int) (s * 0.78), (int) (s * 0.30), (int) (s * 0.58), (int) (s * 0.38));
                     int er = Math.max(2, s / 11);
@@ -895,7 +972,6 @@ public class EmojiManager {
                     return true;
                 }
                 default -> {
-                    // Vẽ khuôn mặt từ glyph cảm xúc sắc nét trên nền tròn 3D vàng
                     drawCenteredGlyph(g2, u, s, new Color(0x3D2314), 0.74f);
                     return true;
                 }
@@ -903,7 +979,6 @@ public class EmojiManager {
         }
 
         private static boolean drawColorfulSymbol(Graphics2D g2, String clean, int s) {
-            // Nhóm Trái tim đa sắc
             Map<String, Color> heartColors = Map.of(
                     "❤️", new Color(0xEF4444),
                     "❤", new Color(0xEF4444),
@@ -988,7 +1063,6 @@ public class EmojiManager {
             int pad = Math.max(1, s / 16);
             int d = s - pad * 2;
 
-            // Vẽ đĩa nền Gradient mềm mại làm nổi bật màu sắc của từng Emoji
             Color lightBg = new Color(
                     Math.min(255, baseColor.getRed() + (255 - baseColor.getRed()) * 3 / 4),
                     Math.min(255, baseColor.getGreen() + (255 - baseColor.getGreen()) * 3 / 4),

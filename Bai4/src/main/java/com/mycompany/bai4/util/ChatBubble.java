@@ -5,6 +5,8 @@ import com.mycompany.bai4.ui.MessageReactionBar;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
+import java.awt.image.BufferedImage;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiConsumer;
 
@@ -55,29 +57,20 @@ public class ChatBubble extends JPanel {
         Color fgColor = isSelf ? ChatColor.BUBBLE_SELF_TEXT : ChatColor.BUBBLE_OTHER_TEXT;
 
         List<EmojiManager.TextSegment> segments = EmojiManager.tokenizeMessage(text);
-        boolean jumboMode = EmojiManager.isJumboEmojiOnly(segments);
-        int emojiPixelSize = jumboMode ? 34 : 20;
-
-        JTextPane textPane = new JTextPane();
-        textPane.setEditable(false);
-        textPane.setOpaque(false);
-        textPane.setBorder(null);
-        textPane.setMargin(new Insets(0, 0, 0, 0));
-        textPane.setFont(msgFont);
-        textPane.setForeground(fgColor);
-
-        EmojiManager.populateTextPaneWithColoredEmojis(textPane, text, msgFont, fgColor, emojiPixelSize);
-
-        Dimension naturalPref = textPane.getPreferredSize();
-        if (naturalPref.width > MAX_WIDTH) {
-            textPane.setSize(new Dimension(MAX_WIDTH, Short.MAX_VALUE));
-            Dimension wrappedPref = textPane.getPreferredSize();
-            textPane.setPreferredSize(new Dimension(MAX_WIDTH, wrappedPref.height));
+        int emojiOnlyCount = EmojiManager.countEmojisIfEmojiOnly(segments);
+        int emojiPixelSize;
+        if (emojiOnlyCount >= 1 && emojiOnlyCount <= 3) {
+            emojiPixelSize = 34; // 1-3 Emoji riêng lẻ -> hiển thị cỡ lớn (Jumbo)
+        } else if (emojiOnlyCount > 3) {
+            emojiPixelSize = 24; // Từ 4 Emoji riêng lẻ trở lên -> hiển thị cân đối thành hàng
         } else {
-            textPane.setPreferredSize(new Dimension(Math.max(24, naturalPref.width + 2), naturalPref.height));
+            emojiPixelSize = 20; // Kết hợp văn bản + Emoji -> khớp chiều cao chữ 14pt
         }
 
-        bubbleBody.add(textPane, BorderLayout.CENTER);
+        InlineMessagePanel messageContent = new InlineMessagePanel(
+                segments, msgFont, fgColor, MAX_WIDTH, emojiPixelSize);
+
+        bubbleBody.add(messageContent, BorderLayout.CENTER);
 
         if (timeLabel != null && !timeLabel.isEmpty()) {
             JLabel timeLbl = new JLabel(timeLabel);
@@ -101,7 +94,7 @@ public class ChatBubble extends JPanel {
         layered.add(bubbleBody, JLayeredPane.DEFAULT_LAYER);
         layered.add(triggerBtn, JLayeredPane.PALETTE_LAYER);
 
-        reactionBar.attachHoverTargets(this, layered, bubbleBody, textPane);
+        reactionBar.attachHoverTargets(this, layered, bubbleBody, messageContent);
         if (initialReactions != null && !initialReactions.isEmpty()) {
             reactionBar.updateReactionsFromSummary(initialReactions);
         }
@@ -126,6 +119,246 @@ public class ChatBubble extends JPanel {
         reactionBar.updateReactionsFromSummary(reactionSummary);
         revalidate();
         repaint();
+    }
+
+    // ══════════════════════════════════════════════════════════════════════════
+    // Component Rich Text Inline (Vẽ văn bản + nhiều Emoji màu sắc trên cùng dòng)
+    // ══════════════════════════════════════════════════════════════════════════
+
+    private static class InlineMessagePanel extends JComponent {
+
+        private enum TokenType { TEXT, EMOJI, NEWLINE }
+
+        private record InlineToken(TokenType type, String text, ImageIcon icon, int width, int height) {}
+
+        private static class LayoutLine {
+            final List<InlineToken> tokens = new ArrayList<>();
+            int width = 0;
+            int height = 0;
+            boolean hasEmoji = false;
+        }
+
+        private static final int LINE_SPACING = 3;
+        private static final int EMOJI_H_PAD  = 2;
+
+        private final Font textFont;
+        private final Color textColor;
+        private final int emojiSize;
+        private final List<LayoutLine> lines = new ArrayList<>();
+        private final FontMetrics measuredMetrics;
+        private final Dimension computedPrefSize;
+
+        InlineMessagePanel(List<EmojiManager.TextSegment> segments,
+                           Font textFont,
+                           Color textColor,
+                           int maxWidth,
+                           int emojiSize) {
+            this.textFont = textFont;
+            this.textColor = textColor;
+            this.emojiSize = emojiSize;
+            setOpaque(false);
+
+            this.measuredMetrics = createReferenceFontMetrics(textFont);
+            List<InlineToken> tokens = buildInlineTokens(segments, measuredMetrics);
+            computeWrappedLines(tokens, maxWidth, measuredMetrics);
+
+            int maxLineW = 0;
+            int totalH = 0;
+            for (int i = 0; i < lines.size(); i++) {
+                LayoutLine line = lines.get(i);
+                maxLineW = Math.max(maxLineW, line.width);
+                totalH += line.height;
+                if (i < lines.size() - 1) totalH += LINE_SPACING;
+            }
+            int finalW = Math.max(20, Math.min(maxWidth, maxLineW + 4));
+            int finalH = Math.max(measuredMetrics.getHeight(), totalH + 2);
+            this.computedPrefSize = new Dimension(finalW, finalH);
+            setPreferredSize(computedPrefSize);
+            setMinimumSize(computedPrefSize);
+        }
+
+        private static FontMetrics createReferenceFontMetrics(Font font) {
+            BufferedImage tmp = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g2 = tmp.createGraphics();
+            g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            FontMetrics fm = g2.getFontMetrics(font);
+            g2.dispose();
+            return fm;
+        }
+
+        private List<InlineToken> buildInlineTokens(List<EmojiManager.TextSegment> segments, FontMetrics fm) {
+            List<InlineToken> tokens = new ArrayList<>();
+            int textH = fm.getHeight();
+
+            for (EmojiManager.TextSegment seg : segments) {
+                if (seg.isEmoji()) {
+                    ImageIcon icon = EmojiManager.getEmojiIcon(seg.content(), emojiSize);
+                    int iw = (icon != null) ? icon.getIconWidth() : emojiSize;
+                    int ih = (icon != null) ? icon.getIconHeight() : emojiSize;
+                    tokens.add(new InlineToken(TokenType.EMOJI, seg.content(), icon, iw + EMOJI_H_PAD, ih));
+                } else {
+                    String normalized = seg.content().replace("\r\n", "\n").replace('\r', '\n');
+                    String[] parts = normalized.split("\n", -1);
+                    for (int p = 0; p < parts.length; p++) {
+                        if (p > 0) {
+                            tokens.add(new InlineToken(TokenType.NEWLINE, "\n", null, 0, textH));
+                        }
+                        appendWordAndSpaceTokens(parts[p], fm, textH, tokens);
+                    }
+                }
+            }
+            return tokens;
+        }
+
+        private void appendWordAndSpaceTokens(String s, FontMetrics fm, int textH, List<InlineToken> out) {
+            if (s == null || s.isEmpty()) return;
+            int i = 0;
+            int len = s.length();
+            while (i < len) {
+                boolean isSpace = Character.isWhitespace(s.charAt(i));
+                int start = i;
+                while (i < len && Character.isWhitespace(s.charAt(i)) == isSpace) {
+                    i++;
+                }
+                String chunk = s.substring(start, i);
+                int w = fm.stringWidth(chunk);
+                out.add(new InlineToken(TokenType.TEXT, chunk, null, w, textH));
+            }
+        }
+
+        private void computeWrappedLines(List<InlineToken> tokens, int maxWidth, FontMetrics fm) {
+            int defaultLineH = fm.getHeight();
+            LayoutLine current = new LayoutLine();
+            current.height = defaultLineH;
+
+            for (InlineToken token : tokens) {
+                if (token.type() == TokenType.NEWLINE) {
+                    lines.add(current);
+                    current = new LayoutLine();
+                    current.height = defaultLineH;
+                    continue;
+                }
+
+                // Tự ngắt từ quá dài (như link hoặc chuỗi liền không có dấu cách) theo từng code point
+                if (token.type() == TokenType.TEXT && token.width() > maxWidth) {
+                    if (!current.tokens.isEmpty()) {
+                        lines.add(current);
+                        current = new LayoutLine();
+                        current.height = defaultLineH;
+                    }
+                    List<String> slices = splitLongWordUnicodeSafe(token.text(), maxWidth, fm);
+                    for (int sIdx = 0; sIdx < slices.size(); sIdx++) {
+                        String slice = slices.get(sIdx);
+                        int sw = fm.stringWidth(slice);
+                        if (!current.tokens.isEmpty() && current.width + sw > maxWidth) {
+                            lines.add(current);
+                            current = new LayoutLine();
+                            current.height = defaultLineH;
+                        }
+                        current.tokens.add(new InlineToken(TokenType.TEXT, slice, null, sw, defaultLineH));
+                        current.width += sw;
+                    }
+                    continue;
+                }
+
+                // Nếu thêm token vào vượt quá maxWidth -> xuống dòng tự nhiên
+                if (!current.tokens.isEmpty() && current.width + token.width() > maxWidth) {
+                    lines.add(current);
+                    current = new LayoutLine();
+                    current.height = defaultLineH;
+                    // Bỏ khoảng trắng thừa ở đầu dòng mới sau khi tự động xuống dòng
+                    if (token.type() == TokenType.TEXT && token.text().trim().isEmpty()) {
+                        continue;
+                    }
+                }
+
+                current.tokens.add(token);
+                current.width += token.width();
+                if (token.type() == TokenType.EMOJI) {
+                    current.hasEmoji = true;
+                    current.height = Math.max(current.height, token.height() + 2);
+                } else {
+                    current.height = Math.max(current.height, token.height());
+                }
+            }
+
+            if (!current.tokens.isEmpty() || lines.isEmpty()) {
+                lines.add(current);
+            }
+        }
+
+        private List<String> splitLongWordUnicodeSafe(String word, int maxWidth, FontMetrics fm) {
+            List<String> parts = new ArrayList<>();
+            StringBuilder cur = new StringBuilder();
+            int i = 0;
+            while (i < word.length()) {
+                int cp = word.codePointAt(i);
+                int charLen = Character.charCount(cp);
+                StringBuilder grapheme = new StringBuilder();
+                grapheme.appendCodePoint(cp);
+                i += charLen;
+                // Giữ liền các dấu tổ hợp tiếng Việt với ký tự gốc
+                while (i < word.length()) {
+                    int ncp = word.codePointAt(i);
+                    int t = Character.getType(ncp);
+                    if (t == Character.NON_SPACING_MARK || t == Character.COMBINING_SPACING_MARK) {
+                        grapheme.appendCodePoint(ncp);
+                        i += Character.charCount(ncp);
+                    } else {
+                        break;
+                    }
+                }
+                if (cur.length() > 0 && fm.stringWidth(cur.toString() + grapheme) > maxWidth) {
+                    parts.add(cur.toString());
+                    cur.setLength(0);
+                }
+                cur.append(grapheme);
+            }
+            if (cur.length() > 0) parts.add(cur.toString());
+            return parts;
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            return computedPrefSize;
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+
+            g2.setFont(textFont);
+            g2.setColor(textColor);
+            FontMetrics fm = g2.getFontMetrics(textFont);
+
+            int y = 1;
+            for (LayoutLine line : lines) {
+                int x = 0;
+                int baselineY = y + (line.height - fm.getHeight()) / 2 + fm.getAscent();
+
+                for (InlineToken tk : line.tokens) {
+                    if (tk.type() == TokenType.EMOJI) {
+                        if (tk.icon() != null) {
+                            int iconW = tk.icon().getIconWidth();
+                            int iconH = tk.icon().getIconHeight();
+                            int drawX = x + (tk.width() - iconW) / 2;
+                            int drawY = y + (line.height - iconH) / 2;
+                            tk.icon().paintIcon(this, g2, drawX, drawY);
+                        }
+                        x += tk.width();
+                    } else if (tk.type() == TokenType.TEXT) {
+                        g2.drawString(tk.text(), x, baselineY);
+                        x += fm.stringWidth(tk.text());
+                    }
+                }
+                y += line.height + LINE_SPACING;
+            }
+            g2.dispose();
+        }
     }
 
     public static Font pickEmojiCapableFont(int size) {

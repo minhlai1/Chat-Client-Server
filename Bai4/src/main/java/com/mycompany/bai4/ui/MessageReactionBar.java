@@ -150,17 +150,31 @@ public class MessageReactionBar {
     private JLabel buildTriggerBadge() {
         final boolean[] hovered = {false};
         JLabel badge = new JLabel() {
+            private double getDeviceScale() {
+                var gc = getGraphicsConfiguration();
+                if (gc != null) return gc.getDefaultTransform().getScaleX();
+                return java.awt.Toolkit.getDefaultToolkit().getScreenResolution() / 96.0;
+            }
             @Override
             protected void paintComponent(Graphics g) {
-                Graphics2D g2 = (Graphics2D) g.create();
+                double scale = getDeviceScale();
+                int w = getWidth(), h = getHeight();
+                int hiW = (int) Math.ceil(w * scale);
+                int hiH = (int) Math.ceil(h * scale);
+                java.awt.image.BufferedImage buffer = new java.awt.image.BufferedImage(hiW, hiH, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                Graphics2D g2 = buffer.createGraphics();
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setColor(hovered[0] ? new Color(0xF0F7FF) : Color.WHITE);
-                g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, getHeight(), getHeight());
-                g2.setColor(hovered[0] ? ChatColor.ACCENT : new Color(0xD0D7DE));
-                g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, getHeight(), getHeight());
+                g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_NORMALIZE);
+                g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+                g2.scale(scale, scale);
 
-                int cx = getWidth() / 2;
-                int cy = getHeight() / 2;
+                g2.setColor(hovered[0] ? new Color(0xF0F7FF) : Color.WHITE);
+                g2.fillRoundRect(0, 0, w - 1, h - 1, h, h);
+                g2.setColor(hovered[0] ? ChatColor.ACCENT : new Color(0xD0D7DE));
+                g2.drawRoundRect(0, 0, w - 1, h - 1, h, h);
+
+                int cx = w / 2;
+                int cy = h / 2;
                 g2.setColor(hovered[0] ? ChatColor.ACCENT : new Color(0x64748B));
                 g2.setStroke(new BasicStroke(1.3f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
                 g2.drawOval(cx - 6, cy - 6, 12, 12);
@@ -168,6 +182,11 @@ public class MessageReactionBar {
                 g2.fillOval(cx + 2, cy - 2, 2, 2);
                 g2.drawArc(cx - 3, cy - 2, 6, 5, 195, 150);
                 g2.dispose();
+
+                Graphics2D gOut = (Graphics2D) g.create();
+                gOut.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+                gOut.drawImage(buffer, 0, 0, w, h, null);
+                gOut.dispose();
             }
         };
         badge.setPreferredSize(new Dimension(24, 22));

@@ -105,15 +105,32 @@ public class EmojiPickerPopup extends JPopupMenu {
         searchBox.setBorder(new EmptyBorder(5, 10, 5, 8));
 
         JLabel searchLens = new JLabel() {
+            private double getDeviceScale() {
+                var gc = getGraphicsConfiguration();
+                if (gc != null) return gc.getDefaultTransform().getScaleX();
+                return java.awt.Toolkit.getDefaultToolkit().getScreenResolution() / 96.0;
+            }
             @Override
             protected void paintComponent(Graphics g) {
-                Graphics2D g2 = (Graphics2D) g.create();
+                double scale = getDeviceScale();
+                int w = getWidth(), h = getHeight();
+                int hiW = (int) Math.ceil(w * scale);
+                int hiH = (int) Math.ceil(h * scale);
+                java.awt.image.BufferedImage buffer = new java.awt.image.BufferedImage(hiW, hiH, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                Graphics2D g2 = buffer.createGraphics();
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_NORMALIZE);
+                g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+                g2.scale(scale, scale);
                 g2.setColor(ChatColor.TEXT_SUB);
-                g2.setStroke(new BasicStroke(1.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g2.setStroke(new BasicStroke(1.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
                 g2.drawOval(2, 2, 9, 9);
                 g2.drawLine(10, 10, 14, 14);
                 g2.dispose();
+                Graphics2D gOut = (Graphics2D) g.create();
+                gOut.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+                gOut.drawImage(buffer, 0, 0, w, h, null);
+                gOut.dispose();
             }
         };
         searchLens.setPreferredSize(new Dimension(16, 16));
