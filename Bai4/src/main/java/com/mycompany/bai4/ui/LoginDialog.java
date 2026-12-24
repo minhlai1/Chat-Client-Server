@@ -222,7 +222,9 @@ public class LoginDialog extends JDialog {
         wrap.setPreferredSize(new Dimension(0, 44));
 
         field.setOpaque(false);
-        field.setBorder(null);
+        field.setBackground(new Color(0, 0, 0, 0));
+        field.setBorder(BorderFactory.createEmptyBorder());
+        field.putClientProperty("FlatLaf.style", "background:null");
         field.setFont(new Font("Segoe UI", Font.PLAIN, 14));
         field.setForeground(TEXT_MAIN);
         if (field instanceof JTextField tf) tf.setCaretColor(ACCENT);
@@ -244,6 +246,7 @@ public class LoginDialog extends JDialog {
         };
         btn.setFont(new Font("Segoe UI", Font.BOLD, 14));
         btn.setForeground(Color.WHITE);
+        btn.setOpaque(false);
         btn.setContentAreaFilled(false);
         btn.setBorderPainted(false);
         btn.setFocusPainted(false);
@@ -257,6 +260,7 @@ public class LoginDialog extends JDialog {
         JButton btn = new JButton(text);
         btn.setFont(new Font("Segoe UI", Font.PLAIN, 12));
         btn.setForeground(TEXT_LINK);
+        btn.setOpaque(false);
         btn.setBorderPainted(false);
         btn.setContentAreaFilled(false);
         btn.setFocusPainted(false);

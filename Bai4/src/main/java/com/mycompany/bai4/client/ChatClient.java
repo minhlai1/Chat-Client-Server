@@ -1,5 +1,6 @@
 package com.mycompany.bai4.client;
 
+import com.formdev.flatlaf.FlatLightLaf;
 import com.mycompany.bai4.net.UdpCallEngine;
 import com.mycompany.bai4.ui.CallWindow;
 import com.mycompany.bai4.ui.ChatUI;
@@ -9,6 +10,8 @@ import com.mycompany.bai4.server.ChatServer;
 
 import javax.imageio.ImageIO;
 import javax.swing.*;
+import java.awt.Color;
+import java.awt.Insets;
 import java.awt.image.BufferedImage;
 import java.io.*;
 import java.net.*;
@@ -28,11 +31,39 @@ public class ChatClient {
         System.setProperty("sun.java2d.dpiaware", "true");
         System.setProperty("awt.useSystemAAFontSettings", "on");
         System.setProperty("swing.aatext", "true");
-        SwingUtilities.invokeLater(() -> {
-            try { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()); }
-            catch (Exception ignored) {}
-            new ChatClient().launch();
-        });
+        setupFlatLaf();
+        SwingUtilities.invokeLater(() -> new ChatClient().launch());
+    }
+
+    /**
+     * Khởi tạo giao diện FlatLightLaf và cấu hình mặc định chuẩn Zalo PC.
+     */
+    public static void setupFlatLaf() {
+        FlatLightLaf.setup();
+        UIManager.put("Component.accentColor", new Color(0x0068FF));
+        UIManager.put("Component.focusColor", new Color(0x0068FF));
+        UIManager.put("Component.focusedBorderColor", new Color(0x0068FF));
+        UIManager.put("Component.focusWidth", 1);
+
+        UIManager.put("Button.arc", 8);
+        UIManager.put("Component.arc", 8);
+        UIManager.put("TextComponent.arc", 8);
+        UIManager.put("CheckBox.arc", 4);
+
+        UIManager.put("ScrollBar.width", 8);
+        UIManager.put("ScrollBar.thumbArc", 999);
+        UIManager.put("ScrollBar.trackArc", 999);
+        UIManager.put("ScrollBar.thumbInsets", new Insets(2, 2, 2, 2));
+        UIManager.put("ScrollBar.trackInsets", new Insets(0, 0, 0, 0));
+        UIManager.put("ScrollBar.showButtons", false);
+        UIManager.put("ScrollBar.thumb", new Color(0xCBD5E1));
+        UIManager.put("ScrollBar.hoverThumbColor", new Color(0x94A3B8));
+        UIManager.put("ScrollBar.pressedThumbColor", new Color(0x64748B));
+        UIManager.put("ScrollBar.track", new Color(0, 0, 0, 0));
+
+        UIManager.put("TitlePane.unifiedBackground", true);
+        UIManager.put("PopupMenu.borderInsets", new Insets(4, 0, 4, 0));
+        UIManager.put("MenuItem.selectionArc", 6);
     }
 
     private Socket         socket;

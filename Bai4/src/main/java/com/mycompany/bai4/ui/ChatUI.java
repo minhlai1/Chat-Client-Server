@@ -806,8 +806,10 @@ public class ChatUI extends JFrame {
                 }
             }
         };
-        searchField.setBorder(null);
+        searchField.setBorder(BorderFactory.createEmptyBorder());
         searchField.setOpaque(false);
+        searchField.setBackground(new Color(0, 0, 0, 0));
+        searchField.putClientProperty("FlatLaf.style", "background:null");
         searchField.setFont(ChatBubble.pickEmojiCapableFont(12));
         searchField.setForeground(ChatColor.TEXT_MAIN);
         searchField.getDocument().addDocumentListener(new DocumentListener() {
@@ -1170,7 +1172,9 @@ public class ChatUI extends JFrame {
             }
         };
         inputField.setOpaque(false);
-        inputField.setBorder(null);
+        inputField.setBackground(new Color(0, 0, 0, 0));
+        inputField.setBorder(BorderFactory.createEmptyBorder());
+        inputField.putClientProperty("FlatLaf.style", "background:null");
         inputField.setFont(ChatBubble.pickEmojiCapableFont(14));
         inputField.setForeground(ChatColor.TEXT_MAIN);
         inputField.setCaretColor(ChatColor.ACCENT);
@@ -1192,6 +1196,7 @@ public class ChatUI extends JFrame {
         Icon thumbHoverIcon = new ZaloVectorIcon(ZaloVectorIcon.Type.SEND_LIKE, 20, ChatColor.ICON_EMOJI, true);
         sendOrLikeBtn = new JButton(thumbIcon);
         sendOrLikeBtn.setRolloverIcon(thumbHoverIcon);
+        sendOrLikeBtn.setOpaque(false);
         sendOrLikeBtn.setContentAreaFilled(false);
         sendOrLikeBtn.setBorderPainted(false);
         sendOrLikeBtn.setFocusPainted(false);
@@ -1254,9 +1259,8 @@ public class ChatUI extends JFrame {
         JLabel icon = new JLabel(new ZaloVectorIcon(ZaloVectorIcon.Type.SEARCH, 16, ChatColor.ACCENT));
         chatSearchField = new JTextField();
         chatSearchField.setFont(ChatBubble.pickEmojiCapableFont(13));
-        chatSearchField.setBorder(new CompoundBorder(
-                new LineBorder(new Color(0xCBD5E1), 1, true),
-                new EmptyBorder(4, 8, 4, 8)));
+        chatSearchField.putClientProperty("JTextField.placeholderText", "Tìm tin nhắn trong hội thoại...");
+        chatSearchField.putClientProperty("FlatLaf.style", "arc:8; margin:3,8,3,8");
         chatSearchField.setToolTipText("Nhập từ khóa tìm tin nhắn trong hội thoại hiện tại");
         chatSearchField.getDocument().addDocumentListener(new DocumentListener() {
             public void insertUpdate(DocumentEvent e)  { runInChatSearch(); }
@@ -1284,7 +1288,8 @@ public class ChatUI extends JFrame {
         for (JButton b : new JButton[]{prevBtn, nextBtn, closeBtn}) {
             b.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
             b.setFocusPainted(false);
-            b.setMargin(new Insets(2, 7, 2, 7));
+            b.putClientProperty("FlatLaf.style", "arc:6; borderWidth:0; background:#EAEDF0; hoverBackground:#DFE4EA");
+            b.setMargin(new Insets(3, 8, 3, 8));
             b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         }
         prevBtn.setToolTipText("Kết quả trước");
@@ -1336,6 +1341,7 @@ public class ChatUI extends JFrame {
         JButton cancelBtn = new JButton("✕");
         cancelBtn.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
         cancelBtn.setForeground(ChatColor.TEXT_SUB);
+        cancelBtn.setOpaque(false);
         cancelBtn.setContentAreaFilled(false);
         cancelBtn.setBorderPainted(false);
         cancelBtn.setFocusPainted(false);
@@ -1616,9 +1622,10 @@ public class ChatUI extends JFrame {
         viewAllMediaBtn = new JButton("Xem tất cả");
         viewAllMediaBtn.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
         viewAllMediaBtn.setForeground(ChatColor.TEXT_MAIN);
-        viewAllMediaBtn.setBackground(new Color(0xEAEDF0));
-        viewAllMediaBtn.setBorderPainted(false);
         viewAllMediaBtn.setFocusPainted(false);
+        viewAllMediaBtn.putClientProperty("FlatLaf.style",
+                "arc:8; background:#EAEDF0; hoverBackground:#DFE4EA; pressedBackground:#D2D9E1; borderWidth:0; focusWidth:0");
+        viewAllMediaBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         viewAllMediaBtn.setPreferredSize(new Dimension(0, 32));
 
         mediaSec.add(mediaHeader,        BorderLayout.NORTH);

@@ -28,6 +28,7 @@ public class ChatFile extends JPanel {
     private String deliveryStatus;
     private boolean searchMatched = false;
     private boolean searchActive  = false;
+    private JPanel statusRow;
     private JLabel statusLbl;
     private JComponent highlightTarget;
     private final Runnable onReplyAction;
@@ -119,11 +120,39 @@ public class ChatFile extends JPanel {
     public void updateDeliveryStatus(String status) {
         if (status == null || status.isBlank() || recalled) return;
         this.deliveryStatus = status;
-        if (statusLbl != null) {
-            statusLbl.setText(formatStatusText(status));
-            statusLbl.setForeground("seen".equals(status) ? ChatColor.ACCENT : ChatColor.TEXT_SUB);
-            revalidate();
-            repaint();
+        refreshStatusPill();
+        revalidate();
+        repaint();
+    }
+
+    private JLabel buildStatusPillLabel() {
+        JLabel pill = new JLabel("", SwingConstants.CENTER) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                if (getText().isEmpty()) return;
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor("seen".equals(ChatFile.this.deliveryStatus) ? ChatColor.ACCENT : new Color(0x9AA2AC));
+                g2.fillRoundRect(0, 0, getWidth(), getHeight(), getHeight(), getHeight());
+                g2.dispose();
+                super.paintComponent(g);
+            }
+        };
+        pill.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 10));
+        pill.setForeground(Color.WHITE);
+        pill.setBorder(new EmptyBorder(2, 8, 2, 8));
+        return pill;
+    }
+
+    private void refreshStatusPill() {
+        if (statusLbl == null) return;
+        boolean show = isSelf && !recalled && !deliveryStatus.isEmpty();
+        if (show) {
+            statusLbl.setText(formatStatusText(deliveryStatus));
+            if (statusRow != null) statusRow.setVisible(!statusLbl.getText().isEmpty());
+        } else {
+            statusLbl.setText("");
+            if (statusRow != null) statusRow.setVisible(false);
         }
     }
 
@@ -154,6 +183,7 @@ public class ChatFile extends JPanel {
 
     private void buildRecalledCard() {
         removeAll();
+        statusRow = null;
         statusLbl = null;
         highlightTarget = null;
         setBorder(new EmptyBorder(1, 2, 4, 6));
@@ -353,7 +383,7 @@ public class ChatFile extends JPanel {
             bottomStack.setLayout(new BoxLayout(bottomStack, BoxLayout.Y_AXIS));
             bottomStack.add(reactionBar.getPillsWrapper());
 
-            if ((timeLabel != null && !timeLabel.isEmpty()) || (isSelf && !deliveryStatus.isEmpty())) {
+            if ((timeLabel != null && !timeLabel.isEmpty()) || isSelf) {
                 JPanel timeRow = new JPanel(new FlowLayout(isSelf ? FlowLayout.RIGHT : FlowLayout.LEFT, 4, 2));
                 timeRow.setOpaque(false);
                 if (timeLabel != null && !timeLabel.isEmpty()) {
@@ -370,14 +400,14 @@ public class ChatFile extends JPanel {
                     };
                     timePill.setFont(new Font("Segoe UI", Font.PLAIN, 10));
                     timePill.setForeground(Color.WHITE);
-                    timePill.setBorder(new EmptyBorder(1, 8, 1, 8));
+                    timePill.setBorder(new EmptyBorder(2, 8, 2, 8));
                     timeRow.add(timePill);
                 }
-                if (isSelf && !deliveryStatus.isEmpty()) {
-                    statusLbl = new JLabel(formatStatusText(deliveryStatus));
-                    statusLbl.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 10));
-                    statusLbl.setForeground("seen".equals(deliveryStatus) ? ChatColor.ACCENT : ChatColor.TEXT_SUB);
+                if (isSelf) {
+                    statusRow = null;
+                    statusLbl = buildStatusPillLabel();
                     timeRow.add(statusLbl);
+                    refreshStatusPill();
                 }
                 bottomStack.add(timeRow);
             }
@@ -536,22 +566,14 @@ public class ChatFile extends JPanel {
         infoPanel.add(Box.createVerticalStrut(4));
         infoPanel.add(subRow);
 
-        if ((timeLabel != null && !timeLabel.isEmpty()) || (isSelf && !deliveryStatus.isEmpty())) {
+        if (timeLabel != null && !timeLabel.isEmpty()) {
             infoPanel.add(Box.createVerticalStrut(4));
             JPanel footerRow = new JPanel(new BorderLayout(8, 0));
             footerRow.setOpaque(false);
-            if (timeLabel != null && !timeLabel.isEmpty()) {
-                JLabel timeLbl = new JLabel(timeLabel);
-                timeLbl.setFont(new Font("Segoe UI", Font.PLAIN, 11));
-                timeLbl.setForeground(ChatColor.TEXT_SUB);
-                footerRow.add(timeLbl, BorderLayout.WEST);
-            }
-            if (isSelf && !deliveryStatus.isEmpty()) {
-                statusLbl = new JLabel(formatStatusText(deliveryStatus));
-                statusLbl.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
-                statusLbl.setForeground("seen".equals(deliveryStatus) ? ChatColor.ACCENT : ChatColor.TEXT_SUB);
-                footerRow.add(statusLbl, BorderLayout.EAST);
-            }
+            JLabel timeLbl = new JLabel(timeLabel);
+            timeLbl.setFont(new Font("Segoe UI", Font.PLAIN, 11));
+            timeLbl.setForeground(ChatColor.TEXT_SUB);
+            footerRow.add(timeLbl, BorderLayout.WEST);
             infoPanel.add(footerRow);
         }
 
@@ -615,7 +637,21 @@ public class ChatFile extends JPanel {
         reactionBar.attachHoverTargets(this, layered, cardBody, fileBadge, infoPanel);
 
         add(layered, BorderLayout.CENTER);
-        add(reactionBar.getPillsWrapper(), BorderLayout.SOUTH);
+
+        JPanel bottomStack = new JPanel();
+        bottomStack.setOpaque(false);
+        bottomStack.setLayout(new BoxLayout(bottomStack, BoxLayout.Y_AXIS));
+        bottomStack.add(reactionBar.getPillsWrapper());
+
+        if (isSelf) {
+            statusRow = new JPanel(new FlowLayout(FlowLayout.RIGHT, 2, 2));
+            statusRow.setOpaque(false);
+            statusLbl = buildStatusPillLabel();
+            statusRow.add(statusLbl);
+            refreshStatusPill();
+            bottomStack.add(statusRow);
+        }
+        add(bottomStack, BorderLayout.SOUTH);
     }
 
     private JButton createVectorActionButton(boolean isFolder, String tooltip) {
@@ -642,9 +678,10 @@ public class ChatFile extends JPanel {
             }
         };
         btn.setToolTipText(tooltip);
-        btn.setBackground(Color.WHITE);
+        btn.setOpaque(false);
         btn.setFocusPainted(false);
-        btn.setBorder(new LineBorder(new Color(0xD0D7DE), 1, true));
+        btn.putClientProperty("FlatLaf.style",
+                "arc:6; background:#FFFFFF; hoverBackground:#F1F5F9; borderColor:#D0D7DE; borderWidth:1; focusWidth:0");
         btn.setPreferredSize(new Dimension(28, 26));
         btn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         return btn;

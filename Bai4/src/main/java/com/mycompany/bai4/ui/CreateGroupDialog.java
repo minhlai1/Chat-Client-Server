@@ -56,9 +56,8 @@ public class CreateGroupDialog extends JDialog {
 
         nameField = new JTextField();
         nameField.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 13));
-        nameField.setBorder(new CompoundBorder(
-                new LineBorder(new Color(0xCBD5E1), 1, true),
-                new EmptyBorder(7, 10, 7, 10)));
+        nameField.putClientProperty("JTextField.placeholderText", "Nhập tên nhóm...");
+        nameField.putClientProperty("FlatLaf.style", "arc:8; margin:4,8,4,8");
         nameField.setAlignmentX(Component.LEFT_ALIGNMENT);
         nameField.setMaximumSize(new Dimension(Integer.MAX_VALUE, 36));
 
@@ -69,12 +68,10 @@ public class CreateGroupDialog extends JDialog {
 
         searchField = new JTextField();
         searchField.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 12));
-        searchField.setBorder(new CompoundBorder(
-                new LineBorder(new Color(0xE2E8F0), 1, true),
-                new EmptyBorder(6, 10, 6, 10)));
+        searchField.putClientProperty("JTextField.placeholderText", "Tìm kiếm thành viên...");
+        searchField.putClientProperty("FlatLaf.style", "arc:8; margin:3,8,3,8");
         searchField.setAlignmentX(Component.LEFT_ALIGNMENT);
         searchField.setMaximumSize(new Dimension(Integer.MAX_VALUE, 32));
-        searchField.setToolTipText("Tìm kiếm thành viên...");
         searchField.getDocument().addDocumentListener(new DocumentListener() {
             public void insertUpdate(DocumentEvent e) { rebuildMemberCheckboxes(); }
             public void removeUpdate(DocumentEvent e) { rebuildMemberCheckboxes(); }
@@ -107,6 +104,7 @@ public class CreateGroupDialog extends JDialog {
         JButton cancelBtn = new JButton("Hủy");
         cancelBtn.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 13));
         cancelBtn.setFocusPainted(false);
+        cancelBtn.putClientProperty("FlatLaf.style", "arc:8");
         cancelBtn.addActionListener(e -> {
             result = null;
             dispose();
@@ -114,11 +112,9 @@ public class CreateGroupDialog extends JDialog {
 
         JButton createBtn = new JButton("Tạo nhóm");
         createBtn.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 13));
-        createBtn.setBackground(ChatColor.ACCENT);
-        createBtn.setForeground(Color.WHITE);
         createBtn.setFocusPainted(false);
-        createBtn.setBorderPainted(false);
-        createBtn.setOpaque(true);
+        createBtn.putClientProperty("FlatLaf.style",
+                "arc:8; background:#0068FF; hoverBackground:#0056D6; pressedBackground:#0046B0; foreground:#FFFFFF; borderWidth:0");
         createBtn.setBorder(new EmptyBorder(7, 16, 7, 16));
         createBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         createBtn.addActionListener(e -> onSubmit());

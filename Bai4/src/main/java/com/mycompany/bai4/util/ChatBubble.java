@@ -31,6 +31,7 @@ public class ChatBubble extends JPanel {
     private JLayeredPane layered;
     private JLabel triggerBtn;
     private JLabel actionMenuBtn;
+    private JPanel statusRow;
     private JLabel statusLbl;
 
     private final Runnable onReplyAction;
@@ -127,6 +128,32 @@ public class ChatBubble extends JPanel {
 
         layered = new JLayeredPane();
 
+        JPanel bottomStack = new JPanel();
+        bottomStack.setOpaque(false);
+        bottomStack.setLayout(new BoxLayout(bottomStack, BoxLayout.Y_AXIS));
+        bottomStack.add(reactionBar.getPillsWrapper());
+
+        statusRow = new JPanel(new FlowLayout(FlowLayout.RIGHT, 2, 2));
+        statusRow.setOpaque(false);
+        statusLbl = new JLabel("", SwingConstants.CENTER) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                if (getText().isEmpty()) return;
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor("seen".equals(ChatBubble.this.deliveryStatus) ? ChatColor.ACCENT : new Color(0x9AA2AC));
+                g2.fillRoundRect(0, 0, getWidth(), getHeight(), getHeight(), getHeight());
+                g2.dispose();
+                super.paintComponent(g);
+            }
+        };
+        statusLbl.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 10));
+        statusLbl.setForeground(Color.WHITE);
+        statusLbl.setBorder(new EmptyBorder(2, 8, 2, 8));
+        statusRow.add(statusLbl);
+        statusRow.setVisible(false);
+        bottomStack.add(statusRow);
+
         if (recalled || "[RECALLED]".equals(this.rawText)) {
             this.recalled = true;
             buildRecalledContent();
@@ -135,6 +162,7 @@ public class ChatBubble extends JPanel {
             if (initialReactions != null && !initialReactions.isEmpty()) {
                 reactionBar.updateReactionsFromSummary(initialReactions);
             }
+            refreshStatusPill();
         }
 
         JPanel bubbleAlignWrap = new JPanel(new FlowLayout(isSelf ? FlowLayout.RIGHT : FlowLayout.LEFT, 0, 0));
@@ -142,7 +170,7 @@ public class ChatBubble extends JPanel {
         bubbleAlignWrap.add(layered);
 
         add(bubbleAlignWrap, BorderLayout.CENTER);
-        add(reactionBar.getPillsWrapper(), BorderLayout.SOUTH);
+        add(bottomStack,     BorderLayout.SOUTH);
     }
 
     private void buildNormalContent(String text, long replyToId, String replySender, String replyPreview) {
@@ -228,29 +256,27 @@ public class ChatBubble extends JPanel {
     }
 
     private JPanel buildFooterPanel() {
-        boolean hasTime = !timeLabel.isEmpty();
-        boolean hasStatus = isSelf && !recalled && !deliveryStatus.isEmpty();
-        if (!hasTime && !hasStatus) return null;
+        if (timeLabel.isEmpty()) return null;
 
-        JPanel footer = new JPanel(new BorderLayout(10, 0));
+        JPanel footer = new JPanel(new BorderLayout());
         footer.setOpaque(false);
-
-        if (hasTime) {
-            JLabel timeLbl = new JLabel(timeLabel);
-            timeLbl.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
-            timeLbl.setForeground(ChatColor.TEXT_SUB);
-            footer.add(timeLbl, BorderLayout.WEST);
-        }
-
-        if (hasStatus) {
-            statusLbl = new JLabel(formatStatusText(deliveryStatus));
-            statusLbl.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
-            statusLbl.setForeground("seen".equals(deliveryStatus) ? ChatColor.ACCENT : ChatColor.TEXT_SUB);
-            footer.add(statusLbl, BorderLayout.EAST);
-        } else {
-            statusLbl = null;
-        }
+        JLabel timeLbl = new JLabel(timeLabel);
+        timeLbl.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
+        timeLbl.setForeground(ChatColor.TEXT_SUB);
+        footer.add(timeLbl, BorderLayout.WEST);
         return footer;
+    }
+
+    private void refreshStatusPill() {
+        if (statusRow == null || statusLbl == null) return;
+        boolean show = isSelf && !recalled && !deliveryStatus.isEmpty();
+        if (show) {
+            statusLbl.setText(formatStatusText(deliveryStatus));
+            statusRow.setVisible(!statusLbl.getText().isEmpty());
+        } else {
+            statusLbl.setText("");
+            statusRow.setVisible(false);
+        }
     }
 
     private static String formatStatusText(String status) {
@@ -265,7 +291,7 @@ public class ChatBubble extends JPanel {
     private void buildRecalledContent() {
         bubbleBody.removeAll();
         layered.removeAll();
-        statusLbl = null;
+        refreshStatusPill();
 
         JLabel recalledLbl = new JLabel("Tin nhắn đã được thu hồi");
         recalledLbl.setFont(new Font(Font.SANS_SERIF, Font.ITALIC, 13));
@@ -286,7 +312,7 @@ public class ChatBubble extends JPanel {
     private void relayoutLayered(boolean showReactionTrigger) {
         layered.removeAll();
         Dimension bodySize = bubbleBody.getPreferredSize();
-        int minW = showReactionTrigger ? 88 : 74;
+        int minW = showReactionTrigger ? 96 : 74;
         int w = Math.max(bodySize.width, minW);
         int h = bodySize.height;
 
@@ -401,23 +427,9 @@ public class ChatBubble extends JPanel {
     public void updateDeliveryStatus(String status) {
         if (status == null || status.isBlank() || recalled) return;
         this.deliveryStatus = status;
-        if (statusLbl != null) {
-            statusLbl.setText(formatStatusText(status));
-            statusLbl.setForeground("seen".equals(status) ? ChatColor.ACCENT : ChatColor.TEXT_SUB);
-            bubbleBody.revalidate();
-            relayoutLayered(true);
-            revalidate();
-            repaint();
-        } else if (isSelf) {
-            JPanel footer = buildFooterPanel();
-            if (footer != null) {
-                bubbleBody.add(footer, BorderLayout.SOUTH);
-                bubbleBody.revalidate();
-                relayoutLayered(true);
-                revalidate();
-                repaint();
-            }
-        }
+        refreshStatusPill();
+        revalidate();
+        repaint();
     }
 
     public void markRecalled() {

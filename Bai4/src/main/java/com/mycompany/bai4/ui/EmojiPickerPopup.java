@@ -149,8 +149,10 @@ public class EmojiPickerPopup extends JPopupMenu {
                 }
             }
         };
-        searchField.setBorder(null);
+        searchField.setBorder(BorderFactory.createEmptyBorder());
         searchField.setOpaque(false);
+        searchField.setBackground(new Color(0, 0, 0, 0));
+        searchField.putClientProperty("FlatLaf.style", "background:null");
         searchField.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 12));
         searchField.setForeground(ChatColor.TEXT_MAIN);
 
@@ -158,6 +160,7 @@ public class EmojiPickerPopup extends JPopupMenu {
         clearSearchBtn.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 11));
         clearSearchBtn.setForeground(ChatColor.TEXT_SUB);
         clearSearchBtn.setBorder(null);
+        clearSearchBtn.setOpaque(false);
         clearSearchBtn.setContentAreaFilled(false);
         clearSearchBtn.setFocusPainted(false);
         clearSearchBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
@@ -267,6 +270,7 @@ public class EmojiPickerPopup extends JPopupMenu {
         };
         btn.setToolTipText(cat.title);
         btn.setPreferredSize(new Dimension(32, 32));
+        btn.setOpaque(false);
         btn.setContentAreaFilled(false);
         btn.setBorderPainted(false);
         btn.setFocusPainted(false);
